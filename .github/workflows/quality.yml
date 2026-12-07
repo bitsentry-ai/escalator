@@ -1,13 +1,16 @@
 name: Quality
 
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - '**'
 
 concurrency:
   group: escalator-quality-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull requests cancel superseded runs; every push to main is checked to the end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

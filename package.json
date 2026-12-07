@@ -1,6 +1,7 @@
 {
   "name": "escalator-workspace",
   "private": true,
+  "license": "Apache-2.0",
   "packageManager": "pnpm@10.32.1",
   "scripts": {
     "build:packages": "pnpm --filter @bitsentry-escalator/features build",
