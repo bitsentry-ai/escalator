@@ -8,6 +8,7 @@ import type { Express } from "express";
 import { AppModule } from "./app.module.js";
 import { PostgresInvestigationSourceCatalog } from "./platform/database/investigation-source-catalog.repository.js";
 import { appRouter } from "./platform/trpc/router.js";
+import { requestFaultReporter } from "./platform/trpc/request-faults.js";
 import { LocalAuthService } from "./platform/auth/auth.service.js";
 import { StandaloneDatabase } from "./platform/database/database.module.js";
 import { SecretKeyRing } from "./platform/secrets/keyring.js";
@@ -33,6 +34,8 @@ import {
   DeploymentManagement,
   DeploymentQueries,
   DeploymentPreflight,
+  DiagnosticsUseCases,
+  FaultRecorder,
   DEPLOYMENT_MAX_BYTES,
   HEARTBEAT_MAX_BYTES,
 } from "@bitsentry-escalator/features/application";
@@ -66,6 +69,7 @@ export async function createApp() {
     const deployments = app.get(DeploymentManagement);
     const deploymentQueries = app.get(DeploymentQueries);
     const deploymentPreflight = app.get(DeploymentPreflight);
+    const diagnostics = app.get(DiagnosticsUseCases);
     app.use("/v1/deploys", signalBodyParser(DEPLOYMENT_MAX_BYTES));
     app.use("/v1/heartbeats", signalBodyParser(HEARTBEAT_MAX_BYTES));
     app.use("/v1/ingest", signalBodyParser());
@@ -98,6 +102,7 @@ export async function createApp() {
       createExpressMiddleware({
         router: appRouter,
         maxBodySize: 65536,
+        onError: requestFaultReporter(app.get(FaultRecorder)),
         createContext: ({ req, res }) => ({
           req,
           res,
@@ -119,6 +124,7 @@ export async function createApp() {
           investigationReports,
           investigationSettings,
           investigationSourceCatalog,
+          diagnostics,
           secretWriter,
           workspaceId: db.workspaceId,
         }),

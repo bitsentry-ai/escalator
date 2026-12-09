@@ -74,5 +74,8 @@ under running workers. If compatibility is unknown, keep dispatch handed off and
 repair forward. A database restore is a separate disaster-recovery cutover with
 potential data loss, not an ordinary application rollback.
 
+Check the diagnostics screen and `EscalatorFault` log lines after each change; see
+[diagnostics.md](diagnostics.md).
+
 Document operator, timestamps, image digests, migration ledger, readiness results,
 pending-work disposition and the outcome of the test notification for every change.

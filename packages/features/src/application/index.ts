@@ -288,3 +288,7 @@ export * from "./rules/management.js";
 export * from "./rules/request-error.js";
 
 export * from "./rules/report-detail-projection.js";
+
+export * from "./diagnostics/scrub.js";
+export * from "./diagnostics/recorder.js";
+export * from "./diagnostics/diagnostics.use-cases.js";

@@ -4,6 +4,7 @@ import type { Express } from "express";
 import { createApp } from "./main.js";
 import { listenPort } from "./platform/http/listen-port.js";
 import { mountStaticWeb } from "./platform/http/static-web.js";
+import { processFaults } from "./platform/diagnostics/faults.js";
 /** Explicit production entry; importing for compilation/fixtures never starts a server. */
 export async function start(): Promise<void> {
   const port = listenPort(process.env.PORT);
@@ -19,4 +20,10 @@ export async function start(): Promise<void> {
     throw error;
   }
 }
-if (require.main === module) void start().catch(reportStartupFailure);
+if (require.main === module) {
+  // Observes only: Node still prints the error and exits as before.
+  process.on("uncaughtExceptionMonitor", (error) =>
+    processFaults.record("process.crashed", {}, error),
+  );
+  void start().catch(reportStartupFailure);
+}

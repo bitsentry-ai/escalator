@@ -17,6 +17,7 @@ import { servicesRouter } from "../../features/services/services.router.js";
 import { investigationSettingsRouter } from "../../features/investigation/settings.router.js";
 import { rulesRouter } from "../../features/rules/rules.router.js";
 import { labelsRouter } from "../../features/labels/labels.router.js";
+import { diagnosticsRouter } from "../../features/diagnostics/diagnostics.router.js";
 export const appRouter = t.router({
   labels: labelsRouter,
   rules: rulesRouter,
@@ -35,5 +36,6 @@ export const appRouter = t.router({
   configuration: configurationRouter,
   channelSecrets: channelSecretsRouter,
   monitoringSecrets: monitoringSecretsRouter,
+  diagnostics: diagnosticsRouter,
   packageInfo: t.procedure.query(() => getEscalatorPackageInfo()),
 });

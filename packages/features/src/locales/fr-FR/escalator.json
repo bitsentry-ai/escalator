@@ -986,5 +986,104 @@
       "partial": "Comparaison enregistrée partielle",
       "no_recorded_comparison": "Aucune comparaison enregistrée"
     }
+  },
+  "diagnostics": {
+    "heading": "Diagnostic",
+    "guidance": "Résumé de la configuration, de l'utilisation récente et des problèmes récents de ce serveur. Chaque valeur est un nombre, un oui ou non, une date ou un libellé fixe.",
+    "error": "Impossible de charger le rapport. Actualisez pour réessayer.",
+    "release": "Version",
+    "generatedAt": "Généré le",
+    "unavailable": "Impossible de charger cette section.",
+    "setup": "Configuration initiale",
+    "nextStep": "Étape suivante",
+    "setupDone": "La configuration initiale est terminée.",
+    "done": "Fait",
+    "notDone": "À faire",
+    "milestones": {
+      "service": "Créer un service",
+      "environment": "Créer un environnement",
+      "channelCredential": "Ajouter un identifiant de canal d'alerte",
+      "contact": "Ajouter un contact pour un intervenant",
+      "schedule": "Créer un planning d'astreinte",
+      "enabledPolicy": "Activer une politique d'escalade",
+      "signalSourceOrMonitor": "Ajouter une source de signaux ou un moniteur",
+      "firstIncident": "Ouvrir un premier incident",
+      "firstPageAccepted": "Faire accepter une première alerte par un fournisseur",
+      "firstAcknowledgement": "Acquitter une première alerte"
+    },
+    "usage": "Utilisation",
+    "configuration": "Configuration",
+    "environments": "Environnements",
+    "schedules": "Plannings d'astreinte",
+    "enabledPolicies": "Politiques d'escalade activées",
+    "deployTargets": "Cibles de déploiement",
+    "investigationConfigured": "Investigation configurée",
+    "yes": "Oui",
+    "no": "Non",
+    "contacts": "Contacts par canal",
+    "sources": "Sources de signaux par type",
+    "activity": "30 derniers jours",
+    "incidentsOpened": "Incidents ouverts",
+    "lastIncident": "Dernier incident",
+    "lastAcknowledgement": "Dernier acquittement",
+    "recency": {
+      "none": "Aucun pour l'instant",
+      "day": "Au cours du dernier jour",
+      "week": "Au cours de la dernière semaine",
+      "month": "Au cours du dernier mois",
+      "older": "Il y a plus d'un mois"
+    },
+    "timeToAcknowledge": "Délai d'acquittement",
+    "ack": {
+      "under1m": "Moins d'une minute",
+      "under5m": "1 à 5 minutes",
+      "under15m": "5 à 15 minutes",
+      "under1h": "15 à 60 minutes",
+      "over1h": "Plus d'une heure"
+    },
+    "depth": "Alertes selon le nombre d'étapes ayant joint quelqu'un",
+    "attempts": "Tentatives d'envoi par canal",
+    "attention": "À surveiller",
+    "nothing": "Rien à signaler.",
+    "lastWeek": "7 derniers jours",
+    "failedDeliveries": "Envois échoués par canal",
+    "failures": {
+      "invalid_configuration": "Paramètres de canal invalides",
+      "provider_rejected": "Refusé par le fournisseur"
+    },
+    "uncoveredSteps": "Étapes d'escalade sans personne à alerter",
+    "exhaustedPages": "Alertes ayant épuisé les étapes d'escalade",
+    "work": {
+      "paging": "Alertes",
+      "signal": "Traitement des signaux",
+      "watchdog": "Surveillance externe",
+      "other": "Autre tâche de fond"
+    },
+    "notReady": "Le serveur n'est pas prêt. Vérifiez d'abord ces points :",
+    "health": {
+      "database_unavailable": "La base de données est injoignable",
+      "scheduler_unavailable": "Le planificateur ne tourne pas",
+      "scheduler_stalled": "Le planificateur ne progresse plus",
+      "paging_overdue": "Des envois d'alertes sont en retard",
+      "jobs_overdue": "Des tâches de fond sont en retard",
+      "outbox_overdue": "Des envois sortants sont en retard"
+    },
+    "since": "Serveur démarré le",
+    "faultsHeading": "Problèmes depuis le démarrage du serveur",
+    "faults": {
+      "attemptFailed": "Tentatives de tâches de fond échouées qui seront relancées",
+      "jobFailed": "Tâches de fond abandonnées",
+      "loopFailed": "Boucles de traitement en échec",
+      "requestFailed": "Requêtes en échec sur le serveur",
+      "processCrashed": "Plantages du serveur"
+    },
+    "copy": "Copier le rapport",
+    "copied": "Rapport copié.",
+    "copyError": "Impossible de copier le rapport. Autorisez l'accès au presse-papiers pour cette page et réessayez.",
+    "privacy": "Rien n'est envoyé nulle part. Partagez ce rapport seulement si vous le décidez."
+  },
+  "appError": {
+    "message": "Cet écran n'a pas pu se charger. Rechargez la page.",
+    "reload": "Recharger la page"
   }
 }

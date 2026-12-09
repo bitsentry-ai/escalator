@@ -13,7 +13,7 @@ export class WatchdogCoordinator {
     repository: FoundationRepository,
     scope: WorkspaceId,
     config: WatchdogConfig,
-    onError: () => void,
+    onError: (error: unknown) => void,
   ) {
     const snapshot = Object.freeze(watchdogConfigSchema.parse(config));
     this.poller = new WorkPoller(

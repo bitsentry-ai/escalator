@@ -986,5 +986,104 @@
       "partial": "Perbandingan tercatat sebagian",
       "no_recorded_comparison": "Tidak ada perbandingan tercatat"
     }
+  },
+  "diagnostics": {
+    "heading": "Diagnostik",
+    "guidance": "Ringkasan penyiapan, penggunaan terbaru, dan masalah terbaru server ini. Setiap nilai berupa jumlah, ya atau tidak, waktu, atau label tetap.",
+    "error": "Laporan tidak dapat dimuat. Muat ulang untuk mencoba lagi.",
+    "release": "Rilis",
+    "generatedAt": "Dibuat pada",
+    "unavailable": "Bagian ini tidak dapat dimuat.",
+    "setup": "Penyiapan",
+    "nextStep": "Langkah berikutnya",
+    "setupDone": "Penyiapan sudah selesai.",
+    "done": "Selesai",
+    "notDone": "Belum selesai",
+    "milestones": {
+      "service": "Buat layanan",
+      "environment": "Buat lingkungan",
+      "channelCredential": "Tambahkan kredensial kanal panggilan",
+      "contact": "Tambahkan kontak untuk responder",
+      "schedule": "Buat jadwal on-call",
+      "enabledPolicy": "Aktifkan kebijakan eskalasi",
+      "signalSourceOrMonitor": "Tambahkan sumber sinyal atau monitor",
+      "firstIncident": "Buka insiden pertama",
+      "firstPageAccepted": "Dapatkan panggilan pertama yang diterima penyedia",
+      "firstAcknowledgement": "Akui panggilan pertama"
+    },
+    "usage": "Penggunaan",
+    "configuration": "Konfigurasi",
+    "environments": "Lingkungan",
+    "schedules": "Jadwal on-call",
+    "enabledPolicies": "Kebijakan eskalasi aktif",
+    "deployTargets": "Target deployment",
+    "investigationConfigured": "Investigasi dikonfigurasi",
+    "yes": "Ya",
+    "no": "Tidak",
+    "contacts": "Kontak per kanal",
+    "sources": "Sumber sinyal per jenis",
+    "activity": "30 hari terakhir",
+    "incidentsOpened": "Insiden dibuka",
+    "lastIncident": "Insiden terakhir",
+    "lastAcknowledgement": "Pengakuan terakhir",
+    "recency": {
+      "none": "Belum ada",
+      "day": "Dalam sehari terakhir",
+      "week": "Dalam seminggu terakhir",
+      "month": "Dalam sebulan terakhir",
+      "older": "Lebih dari sebulan lalu"
+    },
+    "timeToAcknowledge": "Waktu hingga diakui",
+    "ack": {
+      "under1m": "Kurang dari 1 menit",
+      "under5m": "1 sampai 5 menit",
+      "under15m": "5 sampai 15 menit",
+      "under1h": "15 sampai 60 menit",
+      "over1h": "Lebih dari 1 jam"
+    },
+    "depth": "Panggilan menurut jumlah langkah yang menjangkau seseorang",
+    "attempts": "Percobaan pengiriman per kanal",
+    "attention": "Perlu perhatian",
+    "nothing": "Tidak ada yang perlu diperhatikan.",
+    "lastWeek": "7 hari terakhir",
+    "failedDeliveries": "Pengiriman gagal per kanal",
+    "failures": {
+      "invalid_configuration": "Pengaturan kanal tidak valid",
+      "provider_rejected": "Ditolak oleh penyedia"
+    },
+    "uncoveredSteps": "Langkah eskalasi tanpa orang yang bisa dipanggil",
+    "exhaustedPages": "Panggilan yang kehabisan langkah eskalasi",
+    "work": {
+      "paging": "Panggilan",
+      "signal": "Pemrosesan sinyal",
+      "watchdog": "Watchdog",
+      "other": "Pekerjaan latar lainnya"
+    },
+    "notReady": "Server belum siap. Periksa hal-hal ini terlebih dahulu:",
+    "health": {
+      "database_unavailable": "Database tidak dapat dijangkau",
+      "scheduler_unavailable": "Penjadwal tidak berjalan",
+      "scheduler_stalled": "Penjadwal berhenti membuat kemajuan",
+      "paging_overdue": "Pekerjaan panggilan terlambat",
+      "jobs_overdue": "Pekerjaan latar terlambat",
+      "outbox_overdue": "Pekerjaan keluar terlambat"
+    },
+    "since": "Server dimulai pada",
+    "faultsHeading": "Masalah sejak server dimulai",
+    "faults": {
+      "attemptFailed": "Percobaan pekerjaan latar yang gagal dan akan diulang",
+      "jobFailed": "Pekerjaan latar yang menyerah",
+      "loopFailed": "Loop kerja yang gagal",
+      "requestFailed": "Permintaan yang gagal di server",
+      "processCrashed": "Server mogok"
+    },
+    "copy": "Salin laporan",
+    "copied": "Laporan disalin.",
+    "copyError": "Laporan tidak dapat disalin. Izinkan akses papan klip untuk halaman ini lalu coba lagi.",
+    "privacy": "Tidak ada yang dikirim ke mana pun. Bagikan laporan ini hanya jika Anda memilihnya."
+  },
+  "appError": {
+    "message": "Layar ini gagal dimuat. Muat ulang halaman.",
+    "reload": "Muat ulang halaman"
   }
 }

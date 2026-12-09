@@ -65,3 +65,6 @@ export { RuleEditor } from "./rules/RuleEditor.js";
 export { RuleImport } from "./rules/RuleImport.js";
 
 export { RulesScreen } from "./rules/RulesScreen.js";
+
+export type { DiagnosticsClient } from "./diagnostics/diagnostics-client.js";
+export { DiagnosticsScreen } from "./diagnostics/DiagnosticsScreen.js";

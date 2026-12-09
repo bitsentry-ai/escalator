@@ -68,7 +68,7 @@ export class RetentionCoordinator {
     private readonly repository: RetentionMaintenanceRepository,
     scopes: readonly WorkspaceId[],
     private readonly admission: MaintenanceAdmission,
-    onError: () => void,
+    onError: (error: unknown) => void,
   ) {
     if (scopes.length > 100 || new Set(scopes).size !== scopes.length)
       throw new Error("Invalid maintenance scope set");

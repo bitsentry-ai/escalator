@@ -1,9 +1,15 @@
 import { RetentionModule } from "../retention/retention.module.js";
 import { StandaloneRetentionResources } from "../retention/resources.js";
 import {
+  DiagnosticsUseCases,
+  FaultRecorder,
   HealthDeployment,
   OperationalHealthHttp,
 } from "@bitsentry-escalator/features/application";
+import { parseRelease } from "@bitsentry-escalator/features/contracts";
+import { DiagnosticsModule } from "../../platform/diagnostics/faults.js";
+import { PostgresDiagnosticsReader } from "../../platform/database/postgres-diagnostics.reader.js";
+import { standaloneAdapterCompatibility } from "../../platform/database/compatibility.js";
 import { OperationalHealthController } from "../../platform/health/health.controller.js";
 import { MetricsModule } from "../metrics/metrics.module.js";
 import { MetricDeployment } from "@bitsentry-escalator/features/application";
@@ -21,7 +27,7 @@ import {
 } from "@bitsentry-escalator/features/application";
 import { PostgresPagingRepository } from "../../platform/database/paging.repository.js";
 import { EscalatorAcknowledgementController } from "../../platform/http/ack/ack.controller.js";
-import { Logger, Module } from "@nestjs/common";
+import { Module } from "@nestjs/common";
 import {
   DatabaseModule,
   StandaloneDatabase,
@@ -37,12 +43,13 @@ import { standalonePagingRuntime } from "./runtime.js";
     ProbesModule,
     MetricsModule,
     RetentionModule,
+    DiagnosticsModule,
   ],
   controllers: [
     EscalatorAcknowledgementController,
     OperationalHealthController,
   ],
-  exports: [IncidentUseCases, ConfigurationUseCases],
+  exports: [IncidentUseCases, ConfigurationUseCases, DiagnosticsUseCases],
   providers: [
     {
       provide: HealthDeployment,
@@ -60,6 +67,24 @@ import { standalonePagingRuntime } from "./runtime.js";
           scope === db.workspaceId
             ? { deployment, health: runtime.health }
             : undefined,
+        ),
+    },
+    {
+      provide: DiagnosticsUseCases,
+      inject: [StandaloneDatabase, PostgresJobsRuntime, FaultRecorder],
+      useFactory: (
+        db: StandaloneDatabase,
+        runtime: PostgresJobsRuntime,
+        faults: FaultRecorder,
+      ) =>
+        new DiagnosticsUseCases(
+          new PostgresDiagnosticsReader(db.pool),
+          runtime.health,
+          faults,
+          {
+            release: parseRelease(process.env.ESCALATOR_RELEASE),
+            contractVersion: standaloneAdapterCompatibility.contractVersion,
+          },
         ),
     },
     {
@@ -106,6 +131,7 @@ import { standalonePagingRuntime } from "./runtime.js";
         ProbeDeployment,
         MetricDeployment,
         HealthDeployment,
+        FaultRecorder,
       ],
       useFactory: (
         db: StandaloneDatabase,
@@ -114,21 +140,21 @@ import { standalonePagingRuntime } from "./runtime.js";
         deployment: ProbeDeployment,
         metrics: MetricDeployment,
         health: HealthDeployment,
-      ) => {
-        const logger = new Logger("EscalatorPaging");
-        return standalonePagingRuntime(
+        faults: FaultRecorder,
+      ) =>
+        standalonePagingRuntime(
           db.pool,
           db.workspaceId,
           keys,
           process.env.ESCALATOR_PUBLIC_URL ?? "",
-          (queue) => logger.error(`Paging poll failed: ${queue}`),
+          (loop, error) => faults.record("loop.failed", { loop }, error),
           retention,
           deployment,
           metrics,
           health,
           db.repositoryConnections,
-        ).runtime;
-      },
+          (fault) => faults.observeWork(fault),
+        ).runtime,
     },
   ],
 })

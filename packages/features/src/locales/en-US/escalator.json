@@ -986,5 +986,104 @@
       "partial": "Partial recorded comparison",
       "no_recorded_comparison": "No recorded comparison"
     }
+  },
+  "diagnostics": {
+    "heading": "Diagnostics",
+    "guidance": "A summary of this server's setup, recent use and recent problems. Every value is a count, a yes or no, a time or a fixed label.",
+    "error": "Could not load the report. Refresh to try again.",
+    "release": "Release",
+    "generatedAt": "Generated at",
+    "unavailable": "Could not load this section.",
+    "setup": "Setup",
+    "nextStep": "Next step",
+    "setupDone": "Setup is complete.",
+    "done": "Done",
+    "notDone": "Not done",
+    "milestones": {
+      "service": "Create a service",
+      "environment": "Create an environment",
+      "channelCredential": "Add a paging channel credential",
+      "contact": "Add a contact for a responder",
+      "schedule": "Create an on-call schedule",
+      "enabledPolicy": "Enable an escalation policy",
+      "signalSourceOrMonitor": "Add a signal source or monitor",
+      "firstIncident": "Open a first incident",
+      "firstPageAccepted": "Get a first page accepted by a provider",
+      "firstAcknowledgement": "Acknowledge a first page"
+    },
+    "usage": "Usage",
+    "configuration": "Configuration",
+    "environments": "Environments",
+    "schedules": "On-call schedules",
+    "enabledPolicies": "Enabled escalation policies",
+    "deployTargets": "Deployment targets",
+    "investigationConfigured": "Investigation configured",
+    "yes": "Yes",
+    "no": "No",
+    "contacts": "Contacts by channel",
+    "sources": "Signal sources by type",
+    "activity": "Last 30 days",
+    "incidentsOpened": "Incidents opened",
+    "lastIncident": "Last incident",
+    "lastAcknowledgement": "Last acknowledgement",
+    "recency": {
+      "none": "None yet",
+      "day": "In the last day",
+      "week": "In the last week",
+      "month": "In the last month",
+      "older": "More than a month ago"
+    },
+    "timeToAcknowledge": "Time to acknowledge",
+    "ack": {
+      "under1m": "Under 1 minute",
+      "under5m": "1 to 5 minutes",
+      "under15m": "5 to 15 minutes",
+      "under1h": "15 to 60 minutes",
+      "over1h": "Over 1 hour"
+    },
+    "depth": "Pages by number of steps that reached someone",
+    "attempts": "Delivery attempts by channel",
+    "attention": "Needs attention",
+    "nothing": "Nothing needs attention.",
+    "lastWeek": "Last 7 days",
+    "failedDeliveries": "Failed deliveries by channel",
+    "failures": {
+      "invalid_configuration": "Invalid channel settings",
+      "provider_rejected": "Rejected by the provider"
+    },
+    "uncoveredSteps": "Escalation steps with nobody to page",
+    "exhaustedPages": "Pages that ran out of escalation steps",
+    "work": {
+      "paging": "Paging",
+      "signal": "Signal processing",
+      "watchdog": "Watchdog",
+      "other": "Other background work"
+    },
+    "notReady": "The server is not ready. Check these first:",
+    "health": {
+      "database_unavailable": "The database cannot be reached",
+      "scheduler_unavailable": "The scheduler is not running",
+      "scheduler_stalled": "The scheduler stopped making progress",
+      "paging_overdue": "Paging work is overdue",
+      "jobs_overdue": "Background jobs are overdue",
+      "outbox_overdue": "Outgoing work is overdue"
+    },
+    "since": "Server started at",
+    "faultsHeading": "Problems since the server started",
+    "faults": {
+      "attemptFailed": "Background work attempts that failed and will retry",
+      "jobFailed": "Background work that gave up",
+      "loopFailed": "Work loops that failed",
+      "requestFailed": "Requests that failed on the server",
+      "processCrashed": "Server crashes"
+    },
+    "copy": "Copy report",
+    "copied": "Report copied.",
+    "copyError": "Could not copy the report. Allow clipboard access for this page and try again.",
+    "privacy": "Nothing is sent anywhere. Share this report only if you choose to."
+  },
+  "appError": {
+    "message": "This screen failed to load. Reload the page.",
+    "reload": "Reload page"
   }
 }

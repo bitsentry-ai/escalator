@@ -22,7 +22,7 @@ export class DurableWorkScheduler {
     handlers: WorkHandlers,
     runnerOptions: RunnerOptions,
     pollerOptions: Omit<PollerOptions, "onError"> & {
-      onError(queue: WorkQueue): void;
+      onError(queue: WorkQueue, error: unknown): void;
       /** Each registered job kind occurs once; independent loops reserve deadline capacity. */
       jobLanes?: readonly (readonly string[])[];
       /** Bounded parallel workers for a dedicated single-kind lane; other lanes retain their slots. */
@@ -100,7 +100,7 @@ export class DurableWorkScheduler {
         },
         {
           ...pollerOptions,
-          onError: () => pollerOptions.onError(group.queue),
+          onError: (error) => pollerOptions.onError(group.queue, error),
         },
       );
     });

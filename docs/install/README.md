@@ -55,9 +55,12 @@ readiness and watchdog configuration is described in the feature setup docs.
 From the standalone workspace, after reviewing secrets and mounts:
 
 ```sh
-docker compose build app
+docker compose build --build-arg ESCALATOR_RELEASE=$(git rev-parse --short HEAD) app
 docker compose up -d postgres
 ```
+
+The build argument labels fault lines and the diagnostics report with the release; see
+[diagnostics.md](../diagnostics.md).
 
 An empty PostgreSQL volume runs `deploy/roles.sh` once. It creates the restricted
 application role and a separate migration role; it does not create app tables.

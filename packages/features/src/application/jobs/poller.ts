@@ -1,7 +1,8 @@
 export interface PollerOptions {
   intervalMs: number;
   batchSize: number;
-  onError(): void;
+  /** Receives what the poll threw; it must not throw back. */
+  onError(error: unknown): void;
 }
 /** One queue per poller keeps slow delivery attempts separate from deadline jobs. */
 export class WorkPoller {
@@ -52,10 +53,10 @@ export class WorkPoller {
       ) {
         if ((await this.runOne()) === "idle") break;
       }
-    } catch {
+    } catch (error) {
       // The next poll may recover a database outage. Never log payloads or secrets.
       try {
-        this.options.onError();
+        this.options.onError(error);
       } catch {
         /* Observability must not stop retries. */
       }
