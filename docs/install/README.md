@@ -50,14 +50,22 @@ rehearsal may use its exact loopback origin. Preserve the workspace ID on upgrad
 The composition supplies key/output-file paths and port 3000. Additional provider,
 readiness and watchdog configuration is described in the feature setup docs.
 
+The server sends BitSentry a daily report of counts and up
+to 20 scrubbed errors, starting 24 hours after sharing is first on. Add
+`ESCALATOR_TELEMETRY=off` to `app.env` to turn this off; see
+[diagnostics.md](../diagnostics.md#sharing).
+
 ## Database, grants and bootstrap
 
 From the standalone workspace, after reviewing secrets and mounts:
 
 ```sh
-docker compose build app
+docker compose build --build-arg ESCALATOR_RELEASE=$(git rev-parse --short HEAD) app
 docker compose up -d postgres
 ```
+
+The build argument labels fault lines and the diagnostics report with the release; see
+[diagnostics.md](../diagnostics.md).
 
 An empty PostgreSQL volume runs `deploy/roles.sh` once. It creates the restricted
 application role and a separate migration role; it does not create app tables.
@@ -77,7 +85,9 @@ docker compose run --rm --no-deps app \
 The migration role needs the privileges specified by the supplied role setup,
 including RLS bypass for existing cross-workspace migration backfills. Never use
 it for normal app connections. The grant script refuses privileged or owning
-application roles. Review existing grants when upgrading a non-fresh role.
+application roles. Review existing grants when upgrading a non-fresh role. Every
+upgrade must re-run `deploy/runtime-grants.sql` after migrating, since new tables
+need their grants.
 
 Bootstrap creates a one-use grant in the private operator file, valid for fifteen
 minutes. Read it through your authorized local operator channel, enter it in the

@@ -986,5 +986,118 @@
       "partial": "历史对比不完整",
       "no_recorded_comparison": "没有历史对比记录"
     }
+  },
+  "diagnostics": {
+    "heading": "诊断",
+    "guidance": "此服务器的设置、近期使用情况和近期问题摘要。每个值都是计数、是或否、时间或固定标签。",
+    "error": "无法加载报告。请刷新后重试。",
+    "release": "版本",
+    "generatedAt": "生成时间",
+    "unavailable": "无法加载此部分。",
+    "setup": "设置",
+    "nextStep": "下一步",
+    "setupDone": "设置已完成。",
+    "done": "已完成",
+    "notDone": "未完成",
+    "milestones": {
+      "service": "创建服务",
+      "environment": "创建环境",
+      "channelCredential": "添加呼叫渠道凭据",
+      "contact": "为响应人员添加联系方式",
+      "schedule": "创建值班排班",
+      "enabledPolicy": "启用升级策略",
+      "signalSourceOrMonitor": "添加信号源或监控",
+      "firstIncident": "创建第一个事件",
+      "firstPageAccepted": "让提供方接受第一次呼叫",
+      "firstAcknowledgement": "确认第一次呼叫"
+    },
+    "usage": "使用情况",
+    "configuration": "配置",
+    "environments": "环境",
+    "schedules": "值班排班",
+    "enabledPolicies": "已启用的升级策略",
+    "deployTargets": "部署目标",
+    "investigationConfigured": "已配置调查",
+    "yes": "是",
+    "no": "否",
+    "contacts": "按渠道统计的联系方式",
+    "sources": "按类型统计的信号源",
+    "activity": "最近 30 天",
+    "incidentsOpened": "已创建的事件",
+    "lastIncident": "最近一次事件",
+    "lastAcknowledgement": "最近一次确认",
+    "pagesByState": "按状态统计的呼叫",
+    "steps": {
+      "heading": "升级步骤",
+      "dispatch": "已呼叫到人",
+      "skipped": "已跳过",
+      "uncovered": "无人可呼叫"
+    },
+    "recency": {
+      "none": "尚无",
+      "day": "最近一天内",
+      "week": "最近一周内",
+      "month": "最近一个月内",
+      "older": "一个月以前"
+    },
+    "timeToAcknowledge": "确认用时",
+    "ack": {
+      "under1m": "1 分钟以内",
+      "under5m": "1 到 5 分钟",
+      "under15m": "5 到 15 分钟",
+      "under1h": "15 到 60 分钟",
+      "over1h": "超过 1 小时"
+    },
+    "depth": "按联系到人的步骤数统计的呼叫",
+    "attempts": "按渠道统计的发送尝试",
+    "attention": "需要关注",
+    "nothing": "没有需要关注的事项。",
+    "lastWeek": "最近 7 天",
+    "failedDeliveries": "按渠道统计的发送失败",
+    "failures": {
+      "invalid_configuration": "渠道设置无效",
+      "provider_rejected": "被提供方拒绝"
+    },
+    "uncoveredSteps": "无人可呼叫的升级步骤",
+    "exhaustedPages": "升级步骤已用尽的呼叫",
+    "failedWork": "失败的后台任务",
+    "work": {
+      "paging": "呼叫",
+      "signal": "信号处理",
+      "watchdog": "外部看门狗",
+      "other": "其他后台任务"
+    },
+    "notReady": "服务器未就绪。请先检查以下各项：",
+    "health": {
+      "database_unavailable": "无法连接数据库",
+      "scheduler_unavailable": "调度器未运行",
+      "scheduler_stalled": "调度器已停止推进",
+      "paging_overdue": "呼叫任务已逾期",
+      "jobs_overdue": "后台任务已逾期",
+      "outbox_overdue": "外发任务已逾期"
+    },
+    "readiness": "就绪状态",
+    "since": "服务器启动时间",
+    "faultsHeading": "服务器启动以来的问题",
+    "faults": {
+      "attemptFailed": "失败的后台任务尝试",
+      "jobFailed": "重试后仍失败的后台任务",
+      "loopFailed": "失败的工作循环",
+      "requestFailed": "服务器上失败的请求"
+    },
+    "failedWorkByKind": "按类型统计的失败后台任务",
+    "copy": "复制报告",
+    "copied": "报告已复制。",
+    "copyError": "无法自动复制。请选中下方文本并手动复制。",
+    "reportText": "报告文本",
+    "sharingHeading": "与 BitSentry 共享",
+    "sharingOn": "此服务器每天向 BitSentry 发送一次本报告以及最多 20 条近期错误。错误仅包含名称、错误码和代码位置，从不包含错误消息。如需关闭，请在 app.env 中设置 ESCALATOR_TELEMETRY=off，然后重启 Escalator。",
+    "installId": "安装 ID",
+    "installIdHelp": "请求 BitSentry 删除此服务器发送的数据时，请提供此 ID。",
+    "sharingOff": "不会向 BitSentry 发送任何内容。是否分享复制的报告由您决定。"
+  },
+  "appError": {
+    "message": "此页面加载失败。请重新加载页面。",
+    "reload": "重新加载页面"
   }
 }

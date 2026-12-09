@@ -1,7 +1,9 @@
 import { StandaloneRuleProposalRuntime } from "../rules/runtime.js";
 import { InvestigationReports } from "@bitsentry-escalator/features/application";
 import { PostgresInvestigationReportRepository } from "../../../platform/database/postgres-investigation-report.repository.js";
-import { Logger, Module } from "@nestjs/common";
+import { Module } from "@nestjs/common";
+import { FaultRecorder } from "@bitsentry-escalator/features/application";
+import { DiagnosticsModule } from "../../../platform/diagnostics/faults.js";
 import {
   DatabaseModule,
   StandaloneDatabase,
@@ -11,7 +13,7 @@ import { SecretKeyRing } from "../../../platform/secrets/keyring.js";
 import { StandaloneInvestigationDeployment } from "./deployment.js";
 import { StandaloneInvestigationRuntime } from "./runtime.js";
 @Module({
-  imports: [DatabaseModule, SecretKeysModule],
+  imports: [DatabaseModule, SecretKeysModule, DiagnosticsModule],
   exports: [InvestigationReports],
   providers: [
     {
@@ -20,21 +22,20 @@ import { StandaloneInvestigationRuntime } from "./runtime.js";
         StandaloneDatabase,
         SecretKeyRing,
         StandaloneInvestigationDeployment,
+        FaultRecorder,
       ],
       useFactory: (
         db: StandaloneDatabase,
         keys: SecretKeyRing,
         deployment: StandaloneInvestigationDeployment,
+        faults: FaultRecorder,
       ) =>
         new StandaloneRuleProposalRuntime(
           process.env.ESCALATOR_DATABASE_URL ?? "",
           db.workspaceId,
           keys,
           deployment,
-          () =>
-            new Logger("EscalatorRuleProposals").warn(
-              "Rule proposal operation unavailable",
-            ),
+          () => faults.record("loop.failed", { loop: "rule_proposals" }),
         ),
     },
     {
@@ -62,21 +63,20 @@ import { StandaloneInvestigationRuntime } from "./runtime.js";
         StandaloneDatabase,
         SecretKeyRing,
         StandaloneInvestigationDeployment,
+        FaultRecorder,
       ],
       useFactory: (
         db: StandaloneDatabase,
         keys: SecretKeyRing,
         deployment: StandaloneInvestigationDeployment,
+        faults: FaultRecorder,
       ) =>
         new StandaloneInvestigationRuntime(
           process.env.ESCALATOR_DATABASE_URL ?? "",
           db.workspaceId,
           keys,
           deployment,
-          () =>
-            new Logger("EscalatorInvestigation").warn(
-              "Investigation operation unavailable",
-            ),
+          () => faults.record("loop.failed", { loop: "investigation" }),
           db.repositoryConnections,
         ),
     },

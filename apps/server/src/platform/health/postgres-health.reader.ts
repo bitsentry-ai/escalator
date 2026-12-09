@@ -11,7 +11,7 @@ import {
 } from "@bitsentry-escalator/features/application";
 
 /** A late pool checkout is returned even if the request has already timed out. */
-function acquire(
+export function acquire(
   pending: Promise<PoolClient>,
   signal: AbortSignal,
 ): Promise<PoolClient> {

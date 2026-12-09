@@ -26,7 +26,10 @@ import { PostgresMetricsRepository } from "../../platform/database/metrics.repos
 import { PostgresHeartbeatRepository } from "../../platform/database/heartbeats.repository.js";
 import { PostgresProbeRepository } from "../../platform/database/probes.repository.js";
 import type { Pool } from "pg";
-import type { WorkspaceId } from "@bitsentry-escalator/features/contracts";
+import type {
+  FaultLoop,
+  WorkspaceId,
+} from "@bitsentry-escalator/features/contracts";
 import {
   RetentionMaintenanceJobs,
   withRetentionHandlers,
@@ -49,7 +52,7 @@ import {
   probeJobLane,
   createMonitoringHandlers,
   monitoringJobLanes,
-  type WorkQueue,
+  type WorkFault,
 } from "@bitsentry-escalator/features/application";
 import {
   createPagingChannels,
@@ -65,12 +68,13 @@ export function standalonePagingRuntime(
   scope: WorkspaceId,
   keys: SecretKeyRing,
   publicUrl: string,
-  onError: (queue: WorkQueue) => void,
+  onError: (loop: FaultLoop, error: unknown) => void,
   retention: RetentionRuntimeResources,
   deployment = new ProbeDeployment(),
   metrics = new MetricDeployment(),
   health = new HealthDeployment(),
   repositoryConnections = new RepositoryConnections(),
+  observe?: (fault: WorkFault) => void,
 ) {
   const repository = new PostgresDetectionRepository(
     pool,
@@ -147,12 +151,13 @@ export function standalonePagingRuntime(
         http,
       )
     : undefined;
+  const registered = watchdog
+    ? withWatchdogHandlers(proposalHandlers, watchdog)
+    : proposalHandlers;
   const runtime: PostgresJobsRuntime = new PostgresJobsRuntime(
     pool,
     scope,
-    watchdog
-      ? withWatchdogHandlers(proposalHandlers, watchdog)
-      : proposalHandlers,
+    registered,
     onError,
     [
       ...monitoringJobLanes,
@@ -179,8 +184,9 @@ export function standalonePagingRuntime(
       retention.repository,
       [scope],
       retention.admission,
-      () => onError("job"),
+      (error) => onError("retention", error),
     ),
+    observe,
   );
-  return { repository, runtime };
+  return { repository, runtime, handlers: registered };
 }

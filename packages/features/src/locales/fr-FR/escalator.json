@@ -986,5 +986,118 @@
       "partial": "Comparaison enregistrée partielle",
       "no_recorded_comparison": "Aucune comparaison enregistrée"
     }
+  },
+  "diagnostics": {
+    "heading": "Diagnostic",
+    "guidance": "Résumé de la configuration, de l'utilisation récente et des problèmes récents de ce serveur. Chaque valeur est un nombre, un oui ou non, une date ou un libellé fixe.",
+    "error": "Impossible de charger le rapport. Actualisez pour réessayer.",
+    "release": "Version",
+    "generatedAt": "Généré le",
+    "unavailable": "Impossible de charger cette section.",
+    "setup": "Configuration initiale",
+    "nextStep": "Étape suivante",
+    "setupDone": "La configuration initiale est terminée.",
+    "done": "Fait",
+    "notDone": "À faire",
+    "milestones": {
+      "service": "Créer un service",
+      "environment": "Créer un environnement",
+      "channelCredential": "Ajouter un identifiant de canal d'alerte",
+      "contact": "Ajouter un contact pour un intervenant",
+      "schedule": "Créer un planning d'astreinte",
+      "enabledPolicy": "Activer une politique d'escalade",
+      "signalSourceOrMonitor": "Ajouter une source de signaux ou un moniteur",
+      "firstIncident": "Ouvrir un premier incident",
+      "firstPageAccepted": "Faire accepter une première alerte par un fournisseur",
+      "firstAcknowledgement": "Acquitter une première alerte"
+    },
+    "usage": "Utilisation",
+    "configuration": "Configuration",
+    "environments": "Environnements",
+    "schedules": "Plannings d'astreinte",
+    "enabledPolicies": "Politiques d'escalade activées",
+    "deployTargets": "Cibles de déploiement",
+    "investigationConfigured": "Investigation configurée",
+    "yes": "Oui",
+    "no": "Non",
+    "contacts": "Contacts par canal",
+    "sources": "Sources de signaux par type",
+    "activity": "30 derniers jours",
+    "incidentsOpened": "Incidents ouverts",
+    "lastIncident": "Dernier incident",
+    "lastAcknowledgement": "Dernier acquittement",
+    "pagesByState": "Alertes par état",
+    "steps": {
+      "heading": "Étapes d'escalade",
+      "dispatch": "Quelqu'un a été alerté",
+      "skipped": "Ignorées",
+      "uncovered": "Personne à alerter"
+    },
+    "recency": {
+      "none": "Aucun pour l'instant",
+      "day": "Au cours du dernier jour",
+      "week": "Au cours de la dernière semaine",
+      "month": "Au cours du dernier mois",
+      "older": "Il y a plus d'un mois"
+    },
+    "timeToAcknowledge": "Délai d'acquittement",
+    "ack": {
+      "under1m": "Moins d'une minute",
+      "under5m": "1 à 5 minutes",
+      "under15m": "5 à 15 minutes",
+      "under1h": "15 à 60 minutes",
+      "over1h": "Plus d'une heure"
+    },
+    "depth": "Alertes selon le nombre d'étapes ayant joint quelqu'un",
+    "attempts": "Tentatives d'envoi par canal",
+    "attention": "À surveiller",
+    "nothing": "Rien à signaler.",
+    "lastWeek": "7 derniers jours",
+    "failedDeliveries": "Envois échoués par canal",
+    "failures": {
+      "invalid_configuration": "Paramètres de canal invalides",
+      "provider_rejected": "Refusé par le fournisseur"
+    },
+    "uncoveredSteps": "Étapes d'escalade sans personne à alerter",
+    "exhaustedPages": "Alertes ayant épuisé les étapes d'escalade",
+    "failedWork": "Tâches de fond en échec",
+    "work": {
+      "paging": "Alertes",
+      "signal": "Traitement des signaux",
+      "watchdog": "Surveillance externe",
+      "other": "Autre tâche de fond"
+    },
+    "notReady": "Le serveur n'est pas prêt. Vérifiez d'abord ces points :",
+    "health": {
+      "database_unavailable": "La base de données est injoignable",
+      "scheduler_unavailable": "Le planificateur ne tourne pas",
+      "scheduler_stalled": "Le planificateur ne progresse plus",
+      "paging_overdue": "Des envois d'alertes sont en retard",
+      "jobs_overdue": "Des tâches de fond sont en retard",
+      "outbox_overdue": "Des envois sortants sont en retard"
+    },
+    "readiness": "Disponibilité",
+    "since": "Serveur démarré le",
+    "faultsHeading": "Problèmes depuis le démarrage du serveur",
+    "faults": {
+      "attemptFailed": "Tentatives de tâches de fond en échec",
+      "jobFailed": "Tâches de fond en échec après toutes leurs tentatives",
+      "loopFailed": "Boucles de traitement en échec",
+      "requestFailed": "Requêtes en échec sur le serveur"
+    },
+    "failedWorkByKind": "Tâches de fond en échec par type",
+    "copy": "Copier le rapport",
+    "copied": "Rapport copié.",
+    "copyError": "Copie automatique impossible. Sélectionnez le texte ci-dessous et copiez-le.",
+    "reportText": "Texte du rapport",
+    "sharingHeading": "Partage avec BitSentry",
+    "sharingOn": "Une fois par jour, ce serveur envoie ce rapport et jusqu'à 20 erreurs récentes à BitSentry. Les erreurs ne contiennent que leur nom, leur code et leur emplacement dans le code, jamais de message. Pour désactiver l'envoi, définissez ESCALATOR_TELEMETRY=off dans app.env, puis redémarrez Escalator.",
+    "installId": "Identifiant d'installation",
+    "installIdHelp": "Indiquez cet identifiant si vous demandez à BitSentry de supprimer ce que ce serveur a envoyé.",
+    "sharingOff": "Rien n'est envoyé à BitSentry. Partager le rapport copié reste votre choix."
+  },
+  "appError": {
+    "message": "Cet écran n'a pas pu se charger. Rechargez la page.",
+    "reload": "Recharger la page"
   }
 }

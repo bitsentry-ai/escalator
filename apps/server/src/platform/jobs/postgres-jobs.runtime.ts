@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import type { OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
-import type { WorkspaceId } from "@bitsentry-escalator/features/contracts";
+import type {
+  FaultLoop,
+  WorkspaceId,
+} from "@bitsentry-escalator/features/contracts";
 import {
   type RetentionCoordinator,
   DurableWorkScheduler,
@@ -9,8 +12,8 @@ import {
   OperationalHealthCheck,
   WatchdogCoordinator,
   watchdogJobKind,
+  type WorkFault,
   type WorkHandlers,
-  type WorkQueue,
 } from "@bitsentry-escalator/features/application";
 import { PostgresWorkStore } from "./postgres-work.store.js";
 import { PostgresHealthReader } from "../health/postgres-health.reader.js";
@@ -26,11 +29,12 @@ export class PostgresJobsRuntime
     pool: Pool,
     workspaceId: WorkspaceId,
     handlers: WorkHandlers,
-    onError: (queue: WorkQueue) => void,
+    onError: (loop: FaultLoop, error: unknown) => void,
     jobLanes?: readonly (readonly string[])[],
     jobConcurrency?: Readonly<Record<string, number>>,
     health = new HealthDeployment(),
     private readonly retention?: RetentionCoordinator,
+    observe?: (fault: WorkFault) => void,
   ) {
     if (
       health.watchdog &&
@@ -49,6 +53,7 @@ export class PostgresJobsRuntime
         retryMaxMs: 60_000,
         token: randomUUID,
         random: Math.random,
+        observe,
       },
       { intervalMs: 5000, batchSize: 10, onError, jobLanes, jobConcurrency },
     );
@@ -63,7 +68,7 @@ export class PostgresJobsRuntime
         new PostgresFoundationRepository(pool),
         workspaceId,
         health.watchdog,
-        () => onError("job"),
+        (error) => onError("watchdog", error),
       );
   }
   onApplicationBootstrap(): void {

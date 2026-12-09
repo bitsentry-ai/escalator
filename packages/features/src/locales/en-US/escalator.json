@@ -986,5 +986,118 @@
       "partial": "Partial recorded comparison",
       "no_recorded_comparison": "No recorded comparison"
     }
+  },
+  "diagnostics": {
+    "heading": "Diagnostics",
+    "guidance": "A summary of this server's setup, recent use and recent problems. Every value is a count, a yes or no, a time or a fixed label.",
+    "error": "Could not load the report. Refresh to try again.",
+    "release": "Release",
+    "generatedAt": "Generated at",
+    "unavailable": "Could not load this section.",
+    "setup": "Setup",
+    "nextStep": "Next step",
+    "setupDone": "Setup is complete.",
+    "done": "Done",
+    "notDone": "Not done",
+    "milestones": {
+      "service": "Create a service",
+      "environment": "Create an environment",
+      "channelCredential": "Add a paging channel credential",
+      "contact": "Add a contact for a responder",
+      "schedule": "Create an on-call schedule",
+      "enabledPolicy": "Enable an escalation policy",
+      "signalSourceOrMonitor": "Add a signal source or monitor",
+      "firstIncident": "Open a first incident",
+      "firstPageAccepted": "Get a first page accepted by a provider",
+      "firstAcknowledgement": "Acknowledge a first page"
+    },
+    "usage": "Usage",
+    "configuration": "Configuration",
+    "environments": "Environments",
+    "schedules": "On-call schedules",
+    "enabledPolicies": "Enabled escalation policies",
+    "deployTargets": "Deployment targets",
+    "investigationConfigured": "Investigation configured",
+    "yes": "Yes",
+    "no": "No",
+    "contacts": "Contacts by channel",
+    "sources": "Signal sources by type",
+    "activity": "Last 30 days",
+    "incidentsOpened": "Incidents opened",
+    "lastIncident": "Last incident",
+    "lastAcknowledgement": "Last acknowledgement",
+    "pagesByState": "Pages by state",
+    "steps": {
+      "heading": "Escalation steps",
+      "dispatch": "Paged someone",
+      "skipped": "Skipped",
+      "uncovered": "Nobody to page"
+    },
+    "recency": {
+      "none": "None yet",
+      "day": "In the last day",
+      "week": "In the last week",
+      "month": "In the last month",
+      "older": "More than a month ago"
+    },
+    "timeToAcknowledge": "Time to acknowledge",
+    "ack": {
+      "under1m": "Under 1 minute",
+      "under5m": "1 to 5 minutes",
+      "under15m": "5 to 15 minutes",
+      "under1h": "15 to 60 minutes",
+      "over1h": "Over 1 hour"
+    },
+    "depth": "Pages by number of steps that reached someone",
+    "attempts": "Delivery attempts by channel",
+    "attention": "Needs attention",
+    "nothing": "Nothing needs attention.",
+    "lastWeek": "Last 7 days",
+    "failedDeliveries": "Failed deliveries by channel",
+    "failures": {
+      "invalid_configuration": "Invalid channel settings",
+      "provider_rejected": "Rejected by the provider"
+    },
+    "uncoveredSteps": "Escalation steps with nobody to page",
+    "exhaustedPages": "Pages that ran out of escalation steps",
+    "failedWork": "Background work that failed",
+    "work": {
+      "paging": "Paging",
+      "signal": "Signal processing",
+      "watchdog": "Watchdog",
+      "other": "Other background work"
+    },
+    "notReady": "The server is not ready. Check these first:",
+    "health": {
+      "database_unavailable": "The database cannot be reached",
+      "scheduler_unavailable": "The scheduler is not running",
+      "scheduler_stalled": "The scheduler stopped making progress",
+      "paging_overdue": "Paging work is overdue",
+      "jobs_overdue": "Background jobs are overdue",
+      "outbox_overdue": "Outgoing work is overdue"
+    },
+    "readiness": "Readiness",
+    "since": "Server started at",
+    "faultsHeading": "Problems since the server started",
+    "faults": {
+      "attemptFailed": "Background work attempts that failed",
+      "jobFailed": "Background work that failed after its retries",
+      "loopFailed": "Work loops that failed",
+      "requestFailed": "Requests that failed on the server"
+    },
+    "failedWorkByKind": "Failed background work by kind",
+    "copy": "Copy report",
+    "copied": "Report copied.",
+    "copyError": "Could not copy automatically. Select the text below and copy it.",
+    "reportText": "Report text",
+    "sharingHeading": "Sharing with BitSentry",
+    "sharingOn": "Once a day, this server sends this report and up to 20 recent errors to BitSentry. Errors carry only their names, codes and code locations, never messages. To turn this off, set ESCALATOR_TELEMETRY=off in app.env, then restart Escalator.",
+    "installId": "Install ID",
+    "installIdHelp": "Quote this ID when you ask BitSentry to delete what this server sent.",
+    "sharingOff": "Nothing is sent to BitSentry. Sharing the copied report is your choice."
+  },
+  "appError": {
+    "message": "This screen failed to load. Reload the page.",
+    "reload": "Reload page"
   }
 }

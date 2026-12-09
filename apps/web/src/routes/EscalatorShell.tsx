@@ -7,6 +7,8 @@ import { MetricsRoute } from "./metrics/MetricsRoute.js";
 import { HeartbeatsRoute } from "./heartbeats/HeartbeatsRoute.js";
 import { SourcesRoute } from "./sources/SourcesRoute.js";
 import { ProbesRoute } from "./probes/ProbesRoute.js";
+import { DiagnosticsRoute } from "./diagnostics/DiagnosticsRoute.js";
+import { hasCapability } from "@bitsentry-escalator/features/contracts";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LocalAuthClient, LocalUser } from "../auth/auth-client.js";
@@ -27,7 +29,8 @@ type ShellView =
   | "deployments"
   | "investigation"
   | "labels"
-  | "rules";
+  | "rules"
+  | "diagnostics";
 function ShellRoute({
   view,
   client,
@@ -58,6 +61,8 @@ function ShellRoute({
       return <MetricsRoute client={client} user={user} />;
     case "probes":
       return <ProbesRoute client={client} user={user} />;
+    case "diagnostics":
+      return <DiagnosticsRoute client={client} user={user} />;
     case "contacts":
       return <SettingsRoute client={client} user={user} />;
     case "oncall":
@@ -156,6 +161,14 @@ export function EscalatorShell({
         >
           {t("rules.heading")}
         </button>
+        {hasCapability(user.role, "audit:read") && (
+          <button
+            aria-pressed={view === "diagnostics"}
+            onClick={() => setView("diagnostics")}
+          >
+            {t("diagnostics.heading")}
+          </button>
+        )}
       </nav>
       <ShellRoute view={view} client={client} user={user} />
     </>

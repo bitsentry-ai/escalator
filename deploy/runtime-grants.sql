@@ -58,5 +58,6 @@ GRANT DELETE ON escalator_signal_event, escalator_probe_result,
 GRANT UPDATE(id) ON escalator_workspace, escalator_service, escalator_environment TO :"app_role";
 GRANT USAGE, SELECT ON SEQUENCE escalator_rule_policy_fact_id_seq TO :"app_role";
 GRANT SELECT, UPDATE(id) ON escalator_compatibility TO :"app_role";
+GRANT SELECT, UPDATE(armed_at, last_sent_at) ON escalator_report_sharing TO :"app_role";
 GRANT SELECT ON escalator_migration TO :"app_role";
 COMMIT;

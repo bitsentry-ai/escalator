@@ -11,6 +11,16 @@ export type WorkHandler = (
   lease: WorkLease,
   signal: AbortSignal,
 ) => Promise<WorkHandlerResult>;
+/** What went wrong with a settled attempt; the raw kind is folded by the observer. */
+export type WorkFault =
+  | {
+      fault: "job.attempt_failed";
+      kind: string;
+      queue: WorkQueue;
+      cause: "threw" | "timeout";
+      error: unknown;
+    }
+  | { fault: "job.failed"; kind: string; queue: WorkQueue; rearmed: boolean };
 export interface RunnerOptions {
   leaseMs: number;
   timeoutMs: number;
@@ -19,6 +29,8 @@ export interface RunnerOptions {
   retryMaxMs: number;
   token(): string;
   random(): number;
+  /** Called only after a successful settle; it cannot change the result. */
+  observe?(fault: WorkFault): void;
 }
 /** Bounded jitter applies only to this attempt, never another escalation deadline. */
 export function retryDelay(
@@ -45,6 +57,7 @@ const selfReschedulingJobKinds: ReadonlySet<string> = new Set([
   "rules.evaluate",
 ]);
 export class DurableWorkRunner {
+  private readonly rearms = new WeakSet<WorkResult>();
   constructor(
     private readonly store: DurableWorkStore,
     private readonly handlers: Readonly<
@@ -86,9 +99,9 @@ export class DurableWorkRunner {
     if (!lease) return "idle";
     if (lease.attempt > this.options.maxAttempts) {
       const exhausted = this.exhausted(lease, "unknown");
-      return (await this.store.settle(lease, exhausted))
-        ? exhausted.state
-        : "stale";
+      if (!(await this.store.settle(lease, exhausted))) return "stale";
+      this.settled(lease, exhausted);
+      return exhausted.state;
     }
     // The adapter has committed before any handler (including network I/O) starts.
     const handler = handlers.get(lease.kind);
@@ -96,15 +109,19 @@ export class DurableWorkRunner {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let result: WorkHandlerResult;
+    let cause: "threw" | "timeout" = "threw";
+    let failure: { cause: typeof cause; error: unknown } | undefined;
     try {
       const deadline = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
+          cause = "timeout";
           abort.abort();
           reject(new Error("Work attempt timed out"));
         }, this.options.timeoutMs);
       });
       result = await Promise.race([handler(lease, abort.signal), deadline]);
-    } catch {
+    } catch (error) {
+      failure = { cause, error };
       // A failed/aborted external call may already have reached its provider.
       result =
         lease.attempt >= this.options.maxAttempts
@@ -127,14 +144,40 @@ export class DurableWorkRunner {
       result.outcome === undefined
     )
       result = { ...result, outcome: "unknown" };
-    return (await this.store.settle(lease, result)) ? result.state : "stale";
+    if (!(await this.store.settle(lease, result))) return "stale";
+    this.settled(lease, result, failure);
+    return result.state;
+  }
+  private settled(
+    lease: WorkLease,
+    result: WorkResult,
+    failure?: { cause: "threw" | "timeout"; error: unknown },
+  ) {
+    const { kind, queue } = lease;
+    if (failure)
+      this.notify({ fault: "job.attempt_failed", kind, queue, ...failure });
+    const rearmed = this.rearms.has(result);
+    if (result.state === "failed" || rearmed)
+      this.notify({ fault: "job.failed", kind, queue, rearmed });
+  }
+  private notify(fault: WorkFault): void {
+    try {
+      this.options.observe?.(fault);
+    } catch {
+      /* Observability must not change a settled result. */
+    }
   }
   private exhausted(
     lease: WorkLease,
     outcome: "unknown" | "rejected" | undefined,
   ): WorkResult {
-    return lease.queue === "job" && selfReschedulingJobKinds.has(lease.kind)
-      ? { state: "wait", delayMs: this.options.retryMaxMs }
-      : { state: "failed", outcome };
+    if (lease.queue !== "job" || !selfReschedulingJobKinds.has(lease.kind))
+      return { state: "failed", outcome };
+    const rearm: WorkResult = {
+      state: "wait",
+      delayMs: this.options.retryMaxMs,
+    };
+    this.rearms.add(rearm);
+    return rearm;
   }
 }
