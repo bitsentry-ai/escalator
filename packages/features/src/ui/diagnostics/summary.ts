@@ -11,9 +11,19 @@ export function nextSetupStep(setup: DiagnosticsSetup): SetupMilestone | null {
 }
 const sum = (counts: Record<string, number>) =>
   Object.values(counts).reduce((total, value) => total + value, 0);
+/** Failed work per kind, taking the larger of the stored 7-day count and the in-memory count.
+ * A repeating job that used its retries is re-armed, so only the in-memory count sees it. */
+function failedWork(
+  inMemory: Record<string, number>,
+  stored?: Record<string, number>,
+): number {
+  return Object.entries(inMemory).reduce(
+    (total, [kind, count]) => total + Math.max(count, stored?.[kind] ?? 0),
+    0,
+  );
+}
 /** Items an operator should look at. A section that could not be read is flagged, never counted as zero.
- * A failed attempt may still succeed, so it is not counted. Failed work is counted from the 7-day
- * section, and from memory only when that section could not be read. */
+ * A failed attempt may still succeed, so it is not counted. */
 export function attentionSummary(
   report: Pick<DiagnosticsReport, "attention" | "readiness" | "faults">,
 ): { items: number; unavailable: boolean } {
@@ -21,7 +31,7 @@ export function attentionSummary(
   let items =
     faults.counts["loop.failed"] +
     faults.counts["request.failed"] +
-    (attention ? 0 : faults.counts["job.failed"]);
+    failedWork(faults.failedWork, attention?.failedWork);
   if (attention)
     items +=
       Object.values(attention.failedDeliveries).reduce(
@@ -29,8 +39,7 @@ export function attentionSummary(
         0,
       ) +
       attention.uncoveredSteps +
-      attention.exhaustedPages +
-      sum(attention.failedWork);
+      attention.exhaustedPages;
   if (readiness && !readiness.ready)
     items += Math.max(1, readiness.reasons.length);
   return { items, unavailable: !attention || !readiness };

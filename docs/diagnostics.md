@@ -13,7 +13,7 @@ Every value is a count, a yes or no, a time or a fixed label. The report never h
 - `readiness`: the same readiness result and reasons as the health check.
 - `faults`: counts of `job.attempt_failed`, `job.failed`, `loop.failed` and `request.failed`, and failed work by kind, since the server started at `since`. These counts live in memory and reset on restart. A crash stops the process, so `process.crashed` is logged but never counted.
 
-The "Needs attention" total counts failed deliveries, uncovered steps, exhausted pages and failed work from `attention`, readiness reasons, and `loop.failed` and `request.failed`. Attempts that failed are not counted, since a later attempt may succeed. Failed work in memory (`job.failed`) is counted only when `attention` could not be read, so the same failure is never counted twice.
+The "Needs attention" total counts failed deliveries, uncovered steps, exhausted pages and failed work from `attention`, readiness reasons, and `loop.failed` and `request.failed`. Attempts that failed are not counted, since a later attempt may succeed. Failed work is counted per kind as the larger of the stored 7-day count and the in-memory count, so the same failure is never counted twice and a repeating job that used its retries and was re-armed still counts.
 
 A section is `null` when its read failed or timed out; the screen says it could not be loaded. The report also carries `release`, the schema and contract versions and `generatedAt`.
 

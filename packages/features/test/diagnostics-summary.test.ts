@@ -62,7 +62,7 @@ test("a quiet server has nothing that needs attention", () => {
   );
 });
 
-test("attention counts failures, uncovered steps, readiness and faults once each", () => {
+test("attention counts each failure once, taking the larger of stored and in-memory failed work", () => {
   assert.deepEqual(
     attentionSummary({
       attention: {
@@ -79,7 +79,7 @@ test("attention counts failures, uncovered steps, readiness and faults once each
         failedWork: { ...faults.failedWork, "paging.send": 4 },
       },
     }),
-    { items: 12, unavailable: false },
+    { items: 14, unavailable: false },
   );
 });
 
@@ -97,24 +97,25 @@ test("attempts that may still succeed are never counted", () => {
   );
 });
 
-test("failed work in memory counts only when the 7-day section is missing", () => {
-  const failing = {
+test("a repeating job that used its retries counts even though its row is not failed", () => {
+  const rearmed = {
     ...faults,
     counts: { ...faults.counts, "job.failed": 2 },
+    failedWork: { ...faults.failedWork, "probe.execute": 2 },
   };
   assert.deepEqual(
     attentionSummary({
       attention: quietAttention,
       readiness: { ready: true, reasons: [] },
-      faults: failing,
+      faults: rearmed,
     }),
-    { items: 0, unavailable: false },
+    { items: 2, unavailable: false },
   );
   assert.deepEqual(
     attentionSummary({
       attention: null,
       readiness: { ready: true, reasons: [] },
-      faults: failing,
+      faults: rearmed,
     }),
     { items: 2, unavailable: true },
   );
