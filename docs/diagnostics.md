@@ -31,7 +31,7 @@ Sharing is on by default once a build carries a destination token. A build with 
 
 To turn sharing off, set `ESCALATOR_TELEMETRY=off` or `DO_NOT_TRACK=1` in `app.env`, then restart. Any `ESCALATOR_TELEMETRY` value other than `on` turns it off, and any `DO_NOT_TRACK` value other than empty or `0` turns it off. Setting either on the host shell does nothing, because the container only reads `app.env`. On start with sharing on, the server logs one line saying so.
 
-To ask BitSentry to delete what a server sent, send its install ID, shown on the Diagnostics screen, to db@bitsentry.ai.
+To ask BitSentry to delete what a server sent, send its install ID, shown on the Diagnostics screen, to admin@bitsentry.ai.
 
 ## Fault log lines
 
