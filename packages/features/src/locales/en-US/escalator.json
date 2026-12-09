@@ -1026,6 +1026,13 @@
     "incidentsOpened": "Incidents opened",
     "lastIncident": "Last incident",
     "lastAcknowledgement": "Last acknowledgement",
+    "pagesByState": "Pages by state",
+    "steps": {
+      "heading": "Escalation steps",
+      "dispatch": "Paged someone",
+      "skipped": "Skipped",
+      "uncovered": "Nobody to page"
+    },
     "recency": {
       "none": "None yet",
       "day": "In the last day",
@@ -1053,6 +1060,7 @@
     },
     "uncoveredSteps": "Escalation steps with nobody to page",
     "exhaustedPages": "Pages that ran out of escalation steps",
+    "failedWork": "Background work that failed",
     "work": {
       "paging": "Paging",
       "signal": "Signal processing",
@@ -1068,18 +1076,20 @@
       "jobs_overdue": "Background jobs are overdue",
       "outbox_overdue": "Outgoing work is overdue"
     },
+    "readiness": "Readiness",
     "since": "Server started at",
     "faultsHeading": "Problems since the server started",
     "faults": {
-      "attemptFailed": "Background work attempts that failed and will retry",
-      "jobFailed": "Background work that gave up",
+      "attemptFailed": "Background work attempts that failed",
+      "jobFailed": "Background work that failed after its retries",
       "loopFailed": "Work loops that failed",
-      "requestFailed": "Requests that failed on the server",
-      "processCrashed": "Server crashes"
+      "requestFailed": "Requests that failed on the server"
     },
+    "failedWorkByKind": "Failed background work by kind",
     "copy": "Copy report",
     "copied": "Report copied.",
-    "copyError": "Could not copy the report. Allow clipboard access for this page and try again.",
+    "copyError": "Could not copy automatically. Select the text below and copy it.",
+    "reportText": "Report text",
     "privacy": "Nothing is sent anywhere. Share this report only if you choose to."
   },
   "appError": {

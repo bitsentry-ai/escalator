@@ -246,12 +246,20 @@ export class PostgresDiagnosticsReader implements DiagnosticsReader {
         client.release(true);
       }
     };
+    const isReleased = () => released;
     bounded.addEventListener("abort", destroy, { once: true });
+    if (bounded.aborted) destroy();
     const result: Record<string, unknown> = {};
     try {
       for (const [name, read] of sections) {
         if (released) break;
-        result[name] = await this.section(client, scope, read, destroy);
+        result[name] = await this.section(
+          client,
+          scope,
+          read,
+          destroy,
+          isReleased,
+        );
       }
     } finally {
       bounded.removeEventListener("abort", destroy);
@@ -274,6 +282,7 @@ export class PostgresDiagnosticsReader implements DiagnosticsReader {
     scope: WorkspaceId,
     read: (query: Query) => Promise<unknown>,
     destroy: () => void,
+    isReleased: () => boolean,
   ): Promise<unknown> {
     try {
       await client.query("BEGIN READ ONLY");
@@ -288,6 +297,7 @@ export class PostgresDiagnosticsReader implements DiagnosticsReader {
       await client.query("COMMIT");
       return value;
     } catch {
+      if (isReleased()) return null;
       try {
         await client.query("ROLLBACK");
       } catch {

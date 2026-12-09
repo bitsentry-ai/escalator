@@ -92,6 +92,12 @@ function location(path: string, root: string): string | undefined {
   if (builtinPattern.test(path)) return path;
   const modules = path.lastIndexOf("/node_modules/");
   if (modules >= 0) {
+    if (
+      !path.startsWith("/") ||
+      path.startsWith("file:") ||
+      path.split("/").includes("..")
+    )
+      return undefined;
     const relative = path.slice(modules + 1);
     return packagePattern.test(relative) ? relative : undefined;
   }

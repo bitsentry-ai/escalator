@@ -5,6 +5,7 @@ import {
   workspaceIdSchema,
   type Actor,
   type Role,
+  type WorkspaceId,
 } from "../src/contracts/index.js";
 import {
   DiagnosticsUseCases,
@@ -14,8 +15,8 @@ import { FaultRecorder } from "../src/application/diagnostics/recorder.js";
 import type { OperationalHealth } from "../src/application/health/health.js";
 
 const workspaceId = workspaceIdSchema.parse("local");
-const actor = (role: Role): Actor => ({
-  workspaceId,
+const actor = (role: Role, scope = workspaceId): Actor => ({
+  workspaceId: scope,
   responderId: responderIdSchema.parse("owner"),
   role,
 });
@@ -39,7 +40,7 @@ const healthy: OperationalHealth = {
   lagMs: { jobs: null, outbox: null, paging: 70000 },
 };
 function fixture(
-  read: () => Promise<DiagnosticsSections> = async () => ({
+  read: (scope: WorkspaceId) => Promise<DiagnosticsSections> = async () => ({
     schemaVersion: 1,
     setup,
     configuration: null,
@@ -58,9 +59,9 @@ function fixture(
   });
   const diagnostics = new DiagnosticsUseCases(
     {
-      read: () => {
+      read: (scope) => {
         reads++;
-        return read();
+        return read(scope);
       },
     },
     {
@@ -146,4 +147,31 @@ test("a failed database read still reports readiness and faults", async () => {
   assert.equal(report.configuration, null);
   assert.deepEqual(report.readiness?.reasons, ["paging_overdue"]);
   assert.equal(report.faults.since, "2026-12-01T00:00:00.000Z");
+});
+
+test("a cached report is never served to a responder or viewer", async () => {
+  const { diagnostics, reads } = fixture();
+  await diagnostics.report(actor("administrator"));
+  for (const role of ["responder", "viewer"] as const)
+    await assert.rejects(diagnostics.report(actor(role)), {
+      code: "forbidden",
+    });
+  assert.equal(reads(), 1);
+});
+
+test("a report cached for one workspace is never served for another", async () => {
+  const other = workspaceIdSchema.parse("other");
+  const { diagnostics, reads } = fixture(async (scope) => ({
+    schemaVersion: 1,
+    setup: { ...setup, schedule: scope === other },
+    configuration: null,
+    activity: null,
+    attention: null,
+  }));
+  const first = await diagnostics.report(actor("administrator"));
+  const second = await diagnostics.report(actor("administrator", other));
+  assert.equal(reads(), 2);
+  assert.notEqual(first, second);
+  assert.equal(first.setup?.schedule, false);
+  assert.equal(second.setup?.schedule, true);
 });

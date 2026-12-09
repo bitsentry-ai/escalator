@@ -11,6 +11,11 @@ export const faultKindSchema = z.enum([
   "process.crashed",
 ]);
 export type FaultKind = z.infer<typeof faultKindSchema>;
+/** Fault kinds counted since start. A crash stops the process, so it is only logged. */
+export const countedFaultKindSchema = faultKindSchema.exclude([
+  "process.crashed",
+]);
+export type CountedFaultKind = z.infer<typeof countedFaultKindSchema>;
 
 /** Every job and outbox kind the standalone runtime registers, plus two catch-alls. */
 export const workKindSchema = z.enum([
@@ -206,7 +211,7 @@ const attentionSchema = z.strictObject({
 });
 const faultsSchema = z.strictObject({
   since: utcTimestampSchema,
-  counts: countsOf(faultKindSchema),
+  counts: countsOf(countedFaultKindSchema),
   failedWork: countsOf(workKindSchema),
 });
 /** A local, copyable summary: counts, flags, timestamps and closed enums only. A section is

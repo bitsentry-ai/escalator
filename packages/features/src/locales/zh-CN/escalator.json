@@ -1002,7 +1002,7 @@
     "milestones": {
       "service": "创建服务",
       "environment": "创建环境",
-      "channelCredential": "添加通知渠道凭据",
+      "channelCredential": "添加呼叫渠道凭据",
       "contact": "为响应人员添加联系方式",
       "schedule": "创建值班排班",
       "enabledPolicy": "启用升级策略",
@@ -1026,6 +1026,13 @@
     "incidentsOpened": "已创建的事件",
     "lastIncident": "最近一次事件",
     "lastAcknowledgement": "最近一次确认",
+    "pagesByState": "按状态统计的呼叫",
+    "steps": {
+      "heading": "升级步骤",
+      "dispatch": "已呼叫到人",
+      "skipped": "已跳过",
+      "uncovered": "无人可呼叫"
+    },
     "recency": {
       "none": "尚无",
       "day": "最近一天内",
@@ -1053,6 +1060,7 @@
     },
     "uncoveredSteps": "无人可呼叫的升级步骤",
     "exhaustedPages": "升级步骤已用尽的呼叫",
+    "failedWork": "失败的后台任务",
     "work": {
       "paging": "呼叫",
       "signal": "信号处理",
@@ -1068,19 +1076,21 @@
       "jobs_overdue": "后台任务已逾期",
       "outbox_overdue": "外发任务已逾期"
     },
+    "readiness": "就绪状态",
     "since": "服务器启动时间",
     "faultsHeading": "服务器启动以来的问题",
     "faults": {
-      "attemptFailed": "失败后将重试的后台任务尝试",
-      "jobFailed": "已放弃的后台任务",
+      "attemptFailed": "失败的后台任务尝试",
+      "jobFailed": "重试后仍失败的后台任务",
       "loopFailed": "失败的工作循环",
-      "requestFailed": "服务器上失败的请求",
-      "processCrashed": "服务器崩溃"
+      "requestFailed": "服务器上失败的请求"
     },
+    "failedWorkByKind": "按类型统计的失败后台任务",
     "copy": "复制报告",
     "copied": "报告已复制。",
-    "copyError": "无法复制报告。请允许此页面访问剪贴板后重试。",
-    "privacy": "不会向任何地方发送数据。是否分享此报告由你决定。"
+    "copyError": "无法自动复制。请选中下方文本并手动复制。",
+    "reportText": "报告文本",
+    "privacy": "不会向任何地方发送数据。是否分享此报告由您决定。"
   },
   "appError": {
     "message": "此页面加载失败。请重新加载页面。",

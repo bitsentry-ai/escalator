@@ -1026,6 +1026,13 @@
     "incidentsOpened": "Incidents ouverts",
     "lastIncident": "Dernier incident",
     "lastAcknowledgement": "Dernier acquittement",
+    "pagesByState": "Alertes par état",
+    "steps": {
+      "heading": "Étapes d'escalade",
+      "dispatch": "Quelqu'un a été alerté",
+      "skipped": "Ignorées",
+      "uncovered": "Personne à alerter"
+    },
     "recency": {
       "none": "Aucun pour l'instant",
       "day": "Au cours du dernier jour",
@@ -1053,6 +1060,7 @@
     },
     "uncoveredSteps": "Étapes d'escalade sans personne à alerter",
     "exhaustedPages": "Alertes ayant épuisé les étapes d'escalade",
+    "failedWork": "Tâches de fond en échec",
     "work": {
       "paging": "Alertes",
       "signal": "Traitement des signaux",
@@ -1068,18 +1076,20 @@
       "jobs_overdue": "Des tâches de fond sont en retard",
       "outbox_overdue": "Des envois sortants sont en retard"
     },
+    "readiness": "Disponibilité",
     "since": "Serveur démarré le",
     "faultsHeading": "Problèmes depuis le démarrage du serveur",
     "faults": {
-      "attemptFailed": "Tentatives de tâches de fond échouées qui seront relancées",
-      "jobFailed": "Tâches de fond abandonnées",
+      "attemptFailed": "Tentatives de tâches de fond en échec",
+      "jobFailed": "Tâches de fond en échec après toutes leurs tentatives",
       "loopFailed": "Boucles de traitement en échec",
-      "requestFailed": "Requêtes en échec sur le serveur",
-      "processCrashed": "Plantages du serveur"
+      "requestFailed": "Requêtes en échec sur le serveur"
     },
+    "failedWorkByKind": "Tâches de fond en échec par type",
     "copy": "Copier le rapport",
     "copied": "Rapport copié.",
-    "copyError": "Impossible de copier le rapport. Autorisez l'accès au presse-papiers pour cette page et réessayez.",
+    "copyError": "Copie automatique impossible. Sélectionnez le texte ci-dessous et copiez-le.",
+    "reportText": "Texte du rapport",
     "privacy": "Rien n'est envoyé nulle part. Partagez ce rapport seulement si vous le décidez."
   },
   "appError": {

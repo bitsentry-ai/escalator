@@ -209,3 +209,14 @@ test("causes and aggregate members keep only name and code", () => {
   assert.equal(scrubError(deep, root).causes?.length, 3);
   assertClean(scrubError(deep, root));
 });
+
+test("node_modules frames that climb out or use file URLs are dropped", () => {
+  const error = withStack(new Error("x"), [
+    "    at fn (/tmp/node_modules/pkg/../../home/alice/secret.js:1:1)",
+    "    at fn (file:///home/alice/node_modules/pg/lib/client.js:1:1)",
+  ]);
+  const scrubbed = scrubError(error, root);
+  assert.equal(scrubbed.frames, undefined);
+  assertClean(scrubbed);
+  assert.equal(JSON.stringify(scrubbed).includes("alice"), false);
+});

@@ -39,6 +39,48 @@ async function scoped(
   }
 }
 
+function insert(
+  table: string,
+  columns: Record<string, unknown>,
+  data: Record<string, unknown>,
+): [string, unknown[]] {
+  const keys = Object.keys(columns);
+  const values = keys.map((_, index) => `$${index + 2}`).join(",");
+  return [
+    `INSERT INTO ${table} (workspace_id,${keys.join(",")},data) VALUES ($1,${values},$${keys.length + 2}::jsonb)`,
+    [...Object.values(columns), JSON.stringify(data)],
+  ];
+}
+function camel(column: string) {
+  return column.replace(/_([a-z])/g, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
+}
+/** One enabled and one disabled row, with data mirroring the checked columns. */
+function pair(
+  table: string,
+  prefix: string,
+  columns: (enabled: boolean) => Record<string, unknown>,
+  extra: (enabled: boolean) => Record<string, unknown> = () => ({}),
+): [string, unknown[]][] {
+  return [true, false].map((enabled) => {
+    const id = `${prefix}-${enabled ? "on" : "off"}`;
+    const row = { id, ...columns(enabled) };
+    const data = Object.fromEntries(
+      Object.entries(row).map(([key, value]) => [camel(key), value]),
+    );
+    return insert(table, row, { ...data, ...extra(enabled), enabled });
+  });
+}
+function total(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (!value || typeof value !== "object") return 0;
+  return Object.values(value).reduce<number>(
+    (sum, item) => sum + total(item),
+    0,
+  );
+}
+
 test(
   "diagnostics counts seeded rows and stays inside the workspace",
   options,
@@ -64,6 +106,48 @@ test(
         ),
       );
       const now = new Date().toISOString();
+      const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+      const scope = { service_id: "api", environment_id: "prod" };
+      const watched = (enabled: boolean) => ({
+        source_id: `source-${enabled ? "on" : "off"}`,
+        ...scope,
+        version: 1,
+      });
+      const attempt = (
+        id: string,
+        delivery: string,
+        number: number,
+        outcome: string,
+        failureReason?: string,
+      ) =>
+        insert(
+          "escalator_delivery_attempt",
+          { id, delivery_id: delivery, attempt: number },
+          {
+            id,
+            deliveryId: delivery,
+            attempt: number,
+            claimToken: id,
+            startedAt: now,
+            finishedAt: now,
+            outcome,
+            providerReceiptId: null,
+            completedAfterAcknowledgement: false,
+            ...(failureReason ? { retryable: false, failureReason } : {}),
+          },
+        );
+      const page = (id: string, fields: Record<string, unknown>) =>
+        insert(
+          "escalator_page",
+          { id, incident_id: "incident", revision: 1 },
+          {
+            id,
+            incidentId: "incident",
+            revision: 1,
+            createdAt: ago(120_000),
+            ...fields,
+          },
+        );
       await scoped(fixture.app, a, [
         [
           "INSERT INTO escalator_secret (workspace_id,id,name,envelope,channel) VALUES ($1,'hook','Hook',$2::jsonb,'webhook')",
@@ -77,24 +161,91 @@ test(
             }),
           ],
         ],
+        attempt("attempt-2", "delivery", 2, "failed", "secret_unavailable"),
         [
-          "INSERT INTO escalator_delivery_attempt (workspace_id,id,data,delivery_id,attempt) VALUES ($1,'attempt-2',$2::jsonb,'delivery',2)",
+          "INSERT INTO escalator_environment (workspace_id,id,name,key,is_production,created_at,updated_at) VALUES ($1,'stage','Stage','stage',false,now(),now())",
+          [],
+        ],
+        ...pair(
+          "escalator_contact",
+          "contact",
+          () => ({ responder_id: "primary", secret_id: "hook", version: 1 }),
+          () => ({ channel: "webhook" }),
+        ),
+        ...pair("escalator_schedule", "schedule", () => ({
+          service_id: "api",
+          version: 1,
+        })),
+        ...pair("escalator_policy", "policy", () => ({
+          service_id: "api",
+          version: 1,
+          primary_schedule_id: "schedule-on",
+          peer_schedule_id: "schedule-on",
+        })),
+        ...pair(
+          "escalator_signal_source",
+          "source",
+          () => ({ ...scope, version: 1 }),
+          (enabled) => ({
+            kind: enabled ? "generic" : "sentry",
+            updatedAt: now,
+          }),
+        ),
+        ...pair("escalator_probe", "probe", watched, () => ({
+          updatedAt: now,
+        })),
+        ...pair("escalator_heartbeat_probe", "heartbeat", watched),
+        ...pair("escalator_metric_monitor", "metric", watched),
+        ...pair("escalator_deploy_target", "target", (enabled) => ({
+          service_id: "api",
+          environment_id: enabled ? "prod" : "stage",
+          policy_id: "policy-on",
+          revision: 1,
+        })),
+        [
+          "INSERT INTO escalator_investigation_settings (workspace_id,id,service_id,environment_id,revision,enabled,data) VALUES ($1,'investigate','api','prod',1,true,$2::jsonb)",
           [
             JSON.stringify({
-              id: "attempt-2",
-              deliveryId: "delivery",
-              attempt: 2,
-              claimToken: "claim-2",
-              startedAt: now,
-              finishedAt: now,
-              outcome: "failed",
-              providerReceiptId: null,
-              completedAfterAcknowledgement: false,
-              retryable: false,
-              failureReason: "secret_unavailable",
+              enabled: true,
+              profile: {
+                id: "investigate",
+                revision: 1,
+                scope: { serviceId: "api", environmentId: "prod" },
+              },
             }),
           ],
         ],
+        insert(
+          "escalator_incident",
+          { id: "incident-old", service_id: "api", environment_id: "prod" },
+          {
+            id: "incident-old",
+            serviceId: "api",
+            environmentId: "prod",
+            openedAt: ago(40 * 86_400_000),
+          },
+        ),
+        page("page-ack", { state: "acknowledged", acknowledgedAt: now }),
+        page("page-out", { state: "exhausted" }),
+        insert(
+          "escalator_delivery",
+          {
+            id: "delivery-retried",
+            page_id: "page",
+            step_id: "step",
+            recipient_id: "peer",
+          },
+          {
+            id: "delivery-retried",
+            pageId: "page",
+            stepId: "step",
+            recipientId: "peer",
+            channel: "pushover",
+            createdAt: now,
+          },
+        ),
+        attempt("retried-1", "delivery-retried", 1, "failed", "unknown"),
+        attempt("retried-2", "delivery-retried", 2, "accepted"),
         [
           "INSERT INTO escalator_page_step (workspace_id,id,data,page_id,logical_step_id) VALUES ($1,'step-2',$2::jsonb,'page','second')",
           [
@@ -124,37 +275,53 @@ test(
       const report = await reader.read(a, new AbortController().signal);
       assert.equal(report.schemaVersion, 1);
       const setup = diagnosticsSectionSchemas.setup.parse(report.setup);
-      assert.deepEqual(setup, {
-        service: true,
-        environment: true,
-        channelCredential: true,
-        contact: false,
-        schedule: false,
-        enabledPolicy: false,
-        signalSourceOrMonitor: false,
-        firstIncident: true,
-        firstPageAccepted: false,
-        firstAcknowledgement: false,
-      });
+      assert.equal(Object.values(setup).every(Boolean), true);
       const configuration = diagnosticsSectionSchemas.configuration.parse(
         report.configuration,
       );
-      assert.equal(configuration.services, 1);
-      assert.deepEqual(configuration.responders, {
-        administrator: 0,
-        responder: 2,
-        viewer: 0,
-      });
+      assert.deepEqual(
+        { ...configuration, contactsByChannel: {}, signalSourcesByKind: {} },
+        {
+          services: 1,
+          environments: 2,
+          responders: { administrator: 0, responder: 2, viewer: 0 },
+          contactsByChannel: {},
+          schedules: 1,
+          enabledPolicies: 1,
+          signalSourcesByKind: {},
+          probes: 1,
+          heartbeats: 1,
+          metricMonitors: 1,
+          deployTargets: 1,
+          investigationConfigured: true,
+        },
+      );
+      assert.equal(total(configuration.contactsByChannel), 1);
+      assert.equal(configuration.contactsByChannel.webhook, 1);
+      assert.equal(total(configuration.signalSourcesByKind), 1);
+      assert.equal(configuration.signalSourcesByKind.generic, 1);
       const activity = diagnosticsSectionSchemas.activity.parse(
         report.activity,
       );
       assert.equal(activity.incidentsOpened, 1);
-      assert.equal(activity.pagesByState.open, 1);
+      assert.deepEqual(activity.pagesByState, {
+        open: 1,
+        exhausted: 1,
+        acknowledged: 1,
+        resolved: 0,
+      });
       assert.deepEqual(activity.attemptsByChannel.pushover, {
         in_flight: 1,
-        accepted: 0,
-        failed: 1,
+        accepted: 1,
+        failed: 2,
         unknown: 0,
+      });
+      assert.deepEqual(activity.timeToAcknowledge, {
+        under1m: 0,
+        under5m: 1,
+        under15m: 0,
+        under1h: 0,
+        over1h: 0,
       });
       assert.deepEqual(activity.stepsByDisposition, {
         dispatch: 1,
@@ -167,13 +334,19 @@ test(
         threeOrMore: 0,
       });
       assert.equal(activity.lastIncident, "day");
-      assert.equal(activity.lastAcknowledgement, "none");
+      assert.equal(activity.lastAcknowledgement, "day");
       const attention = diagnosticsSectionSchemas.attention.parse(
         report.attention,
       );
-      assert.equal(attention.failedDeliveries.pushover.secret_unavailable, 1);
+      assert.deepEqual(attention.failedDeliveries.pushover, {
+        invalid_configuration: 0,
+        secret_unavailable: 1,
+        provider_rejected: 0,
+        unknown: 0,
+      });
+      assert.equal(total(attention.failedDeliveries), 1);
       assert.equal(attention.uncoveredSteps, 1);
-      assert.equal(attention.exhaustedPages, 0);
+      assert.equal(attention.exhaustedPages, 1);
       assert.equal(attention.failedWork["paging.step"], 1);
       assert.equal(attention.failedWork["health.watchdog"], 1);
       assert.equal(attention.failedWork["paging.send"], 1);
@@ -181,19 +354,26 @@ test(
 
       const other = await reader.read(b, new AbortController().signal);
       assert.equal(
-        diagnosticsSectionSchemas.setup.parse(other.setup).firstIncident,
+        Object.values(diagnosticsSectionSchemas.setup.parse(other.setup)).some(
+          Boolean,
+        ),
         false,
       );
-      assert.equal(
-        diagnosticsSectionSchemas.configuration.parse(other.configuration)
-          .services,
-        0,
+      const otherConfiguration = diagnosticsSectionSchemas.configuration.parse(
+        other.configuration,
       );
+      assert.equal(total(otherConfiguration), 0);
+      assert.equal(otherConfiguration.investigationConfigured, false);
+      const otherActivity = diagnosticsSectionSchemas.activity.parse(
+        other.activity,
+      );
+      assert.equal(total({ ...otherActivity, windowDays: 0 }), 0);
+      assert.equal(otherActivity.lastIncident, "none");
+      assert.equal(otherActivity.lastAcknowledgement, "none");
       const otherAttention = diagnosticsSectionSchemas.attention.parse(
         other.attention,
       );
-      assert.equal(otherAttention.failedWork["paging.step"], 0);
-      assert.equal(otherAttention.uncoveredSteps, 0);
+      assert.equal(total({ ...otherAttention, windowDays: 0 }), 0);
     } finally {
       await fixture.dispose();
     }

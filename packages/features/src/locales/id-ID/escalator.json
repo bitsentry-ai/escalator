@@ -1003,18 +1003,18 @@
       "service": "Buat layanan",
       "environment": "Buat lingkungan",
       "channelCredential": "Tambahkan kredensial kanal panggilan",
-      "contact": "Tambahkan kontak untuk responder",
-      "schedule": "Buat jadwal on-call",
+      "contact": "Tambahkan kontak untuk petugas respons",
+      "schedule": "Buat jadwal siaga",
       "enabledPolicy": "Aktifkan kebijakan eskalasi",
       "signalSourceOrMonitor": "Tambahkan sumber sinyal atau monitor",
       "firstIncident": "Buka insiden pertama",
       "firstPageAccepted": "Dapatkan panggilan pertama yang diterima penyedia",
-      "firstAcknowledgement": "Akui panggilan pertama"
+      "firstAcknowledgement": "Konfirmasi panggilan pertama"
     },
     "usage": "Penggunaan",
     "configuration": "Konfigurasi",
     "environments": "Lingkungan",
-    "schedules": "Jadwal on-call",
+    "schedules": "Jadwal siaga",
     "enabledPolicies": "Kebijakan eskalasi aktif",
     "deployTargets": "Target deployment",
     "investigationConfigured": "Investigasi dikonfigurasi",
@@ -1025,7 +1025,14 @@
     "activity": "30 hari terakhir",
     "incidentsOpened": "Insiden dibuka",
     "lastIncident": "Insiden terakhir",
-    "lastAcknowledgement": "Pengakuan terakhir",
+    "lastAcknowledgement": "Konfirmasi terakhir",
+    "pagesByState": "Panggilan menurut status",
+    "steps": {
+      "heading": "Langkah eskalasi",
+      "dispatch": "Memanggil seseorang",
+      "skipped": "Dilewati",
+      "uncovered": "Tidak ada yang bisa dipanggil"
+    },
     "recency": {
       "none": "Belum ada",
       "day": "Dalam sehari terakhir",
@@ -1033,7 +1040,7 @@
       "month": "Dalam sebulan terakhir",
       "older": "Lebih dari sebulan lalu"
     },
-    "timeToAcknowledge": "Waktu hingga diakui",
+    "timeToAcknowledge": "Waktu hingga dikonfirmasi",
     "ack": {
       "under1m": "Kurang dari 1 menit",
       "under5m": "1 sampai 5 menit",
@@ -1053,10 +1060,11 @@
     },
     "uncoveredSteps": "Langkah eskalasi tanpa orang yang bisa dipanggil",
     "exhaustedPages": "Panggilan yang kehabisan langkah eskalasi",
+    "failedWork": "Pekerjaan latar yang gagal",
     "work": {
       "paging": "Panggilan",
       "signal": "Pemrosesan sinyal",
-      "watchdog": "Watchdog",
+      "watchdog": "Pengawas",
       "other": "Pekerjaan latar lainnya"
     },
     "notReady": "Server belum siap. Periksa hal-hal ini terlebih dahulu:",
@@ -1068,18 +1076,20 @@
       "jobs_overdue": "Pekerjaan latar terlambat",
       "outbox_overdue": "Pekerjaan keluar terlambat"
     },
+    "readiness": "Kesiapan",
     "since": "Server dimulai pada",
     "faultsHeading": "Masalah sejak server dimulai",
     "faults": {
-      "attemptFailed": "Percobaan pekerjaan latar yang gagal dan akan diulang",
-      "jobFailed": "Pekerjaan latar yang menyerah",
-      "loopFailed": "Loop kerja yang gagal",
-      "requestFailed": "Permintaan yang gagal di server",
-      "processCrashed": "Server mogok"
+      "attemptFailed": "Percobaan pekerjaan latar yang gagal",
+      "jobFailed": "Pekerjaan latar yang gagal setelah semua percobaan ulang",
+      "loopFailed": "Siklus kerja yang gagal",
+      "requestFailed": "Permintaan yang gagal di server"
     },
+    "failedWorkByKind": "Pekerjaan latar yang gagal menurut jenis",
     "copy": "Salin laporan",
     "copied": "Laporan disalin.",
-    "copyError": "Laporan tidak dapat disalin. Izinkan akses papan klip untuk halaman ini lalu coba lagi.",
+    "copyError": "Tidak dapat menyalin secara otomatis. Pilih teks di bawah lalu salin.",
+    "reportText": "Teks laporan",
     "privacy": "Tidak ada yang dikirim ke mana pun. Bagikan laporan ini hanya jika Anda memilihnya."
   },
   "appError": {

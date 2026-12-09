@@ -1,8 +1,9 @@
 import {
-  faultKindSchema,
+  countedFaultKindSchema,
   faultPropertiesSchemas,
   workKindOf,
   workKindSchema,
+  type CountedFaultKind,
   type DiagnosticsFaults,
   type FaultKind,
   type FaultProperties,
@@ -28,7 +29,6 @@ export interface FaultRecorderOptions {
   root: string;
 }
 const lineIntervalMs = 60_000;
-const maxSubjects = 512;
 function subjectOf(properties: Record<string, unknown>): string {
   const subject =
     properties.work ?? properties.loop ?? properties.procedure ?? "";
@@ -37,7 +37,7 @@ function subjectOf(properties: Record<string, unknown>): string {
 /** One per process. Counts are in memory since start; log lines are rate limited per subject. */
 export class FaultRecorder {
   private readonly startedAt: string;
-  private readonly counts = new Map<FaultKind, number>();
+  private readonly counts = new Map<CountedFaultKind, number>();
   private readonly subjects = new Map<
     string,
     { count: number; loggedAt: number; suppressed: number }
@@ -102,19 +102,18 @@ export class FaultRecorder {
       ]),
     ) as Record<WorkKind, number>;
     const counts = Object.fromEntries(
-      faultKindSchema.options.map((kind) => [kind, this.counts.get(kind) ?? 0]),
-    ) as Record<FaultKind, number>;
+      countedFaultKindSchema.options.map((kind) => [
+        kind,
+        this.counts.get(kind) ?? 0,
+      ]),
+    ) as Record<CountedFaultKind, number>;
     return { since: this.startedAt, counts, failedWork };
   }
   private track(kind: FaultKind, key: string, now: number) {
-    const tracked =
-      this.subjects.has(key) || this.subjects.size < maxSubjects
-        ? key
-        : `${kind}:overflow`;
-    let state = this.subjects.get(tracked);
+    let state = this.subjects.get(key);
     if (!state) {
       state = { count: 0, loggedAt: now - lineIntervalMs, suppressed: 0 };
-      this.subjects.set(tracked, state);
+      this.subjects.set(key, state);
     }
     if (kind !== "process.crashed") {
       this.counts.set(kind, (this.counts.get(kind) ?? 0) + 1);

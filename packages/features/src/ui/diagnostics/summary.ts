@@ -11,12 +11,17 @@ export function nextSetupStep(setup: DiagnosticsSetup): SetupMilestone | null {
 }
 const sum = (counts: Record<string, number>) =>
   Object.values(counts).reduce((total, value) => total + value, 0);
-/** Items an operator should look at. A section that could not be read is flagged, never counted as zero. */
+/** Items an operator should look at. A section that could not be read is flagged, never counted as zero.
+ * A failed attempt may still succeed, so it is not counted. Failed work is counted from the 7-day
+ * section, and from memory only when that section could not be read. */
 export function attentionSummary(
   report: Pick<DiagnosticsReport, "attention" | "readiness" | "faults">,
 ): { items: number; unavailable: boolean } {
   const { attention, readiness, faults } = report;
-  let items = sum(faults.counts);
+  let items =
+    faults.counts["loop.failed"] +
+    faults.counts["request.failed"] +
+    (attention ? 0 : faults.counts["job.failed"]);
   if (attention)
     items +=
       Object.values(attention.failedDeliveries).reduce(

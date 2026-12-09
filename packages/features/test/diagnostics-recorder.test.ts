@@ -102,7 +102,7 @@ test("crashes are logged but not counted", () => {
   const { faults, lines } = recorder();
   faults.record("process.crashed", {}, new Error("x"));
   assert.equal(lines[0][0], "error");
-  assert.equal(faults.snapshot().counts["process.crashed"], 0);
+  assert.equal("process.crashed" in faults.snapshot().counts, false);
 });
 
 test("runner observations fold raw kinds and never log a watchdog hash", () => {
@@ -202,7 +202,6 @@ const report = {
       "job.failed",
       "loop.failed",
       "request.failed",
-      "process.crashed",
     ]),
     failedWork: recorder().faults.snapshot().failedWork,
   },

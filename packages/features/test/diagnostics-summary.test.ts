@@ -6,7 +6,7 @@ import {
 } from "../src/ui/diagnostics/summary.js";
 import {
   deliveryFailureSchema,
-  faultKindSchema,
+  countedFaultKindSchema,
   pagingChannelSchema,
   setupMilestones,
   workKindSchema,
@@ -33,7 +33,7 @@ const deliveries = (reasons: Partial<Record<string, number>>) =>
   >;
 const faults = {
   since: "2026-12-01T00:00:00.000Z",
-  counts: zeros(faultKindSchema.options),
+  counts: zeros(countedFaultKindSchema.options),
   failedWork: zeros(workKindSchema.options),
 };
 const quietAttention = {
@@ -75,11 +75,48 @@ test("attention counts failures, uncovered steps, readiness and faults once each
       readiness: { ready: false, reasons: ["jobs_overdue", "paging_overdue"] },
       faults: {
         ...faults,
-        counts: { ...faults.counts, "job.failed": 4 },
+        counts: { ...faults.counts, "job.failed": 4, "loop.failed": 1 },
         failedWork: { ...faults.failedWork, "paging.send": 4 },
       },
     }),
-    { items: 15, unavailable: false },
+    { items: 12, unavailable: false },
+  );
+});
+
+test("attempts that may still succeed are never counted", () => {
+  assert.deepEqual(
+    attentionSummary({
+      attention: quietAttention,
+      readiness: { ready: true, reasons: [] },
+      faults: {
+        ...faults,
+        counts: { ...faults.counts, "job.attempt_failed": 5 },
+      },
+    }),
+    { items: 0, unavailable: false },
+  );
+});
+
+test("failed work in memory counts only when the 7-day section is missing", () => {
+  const failing = {
+    ...faults,
+    counts: { ...faults.counts, "job.failed": 2 },
+  };
+  assert.deepEqual(
+    attentionSummary({
+      attention: quietAttention,
+      readiness: { ready: true, reasons: [] },
+      faults: failing,
+    }),
+    { items: 0, unavailable: false },
+  );
+  assert.deepEqual(
+    attentionSummary({
+      attention: null,
+      readiness: { ready: true, reasons: [] },
+      faults: failing,
+    }),
+    { items: 2, unavailable: true },
   );
 });
 

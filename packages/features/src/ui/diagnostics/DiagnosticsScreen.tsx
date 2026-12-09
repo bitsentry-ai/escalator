@@ -33,6 +33,14 @@ function Counts({ caption, rows }: { caption: string; rows: Row[] }) {
   );
 }
 const nonZero = (rows: Row[]) => rows.filter(([, value]) => value !== 0);
+function Unavailable({ heading, t }: { heading: string; t: Text }) {
+  return (
+    <>
+      <h3>{heading}</h3>
+      <p>{t("diagnostics.unavailable")}</p>
+    </>
+  );
+}
 const milestoneLabels = (
   t: Text,
 ): Record<(typeof setupMilestones)[number], string> => ({
@@ -172,7 +180,7 @@ function UsageSection({ report, t }: { report: Report; t: Text }) {
           />
         </>
       ) : (
-        <p>{t("diagnostics.unavailable")}</p>
+        <Unavailable heading={t("diagnostics.configuration")} t={t} />
       )}
       {a ? (
         <>
@@ -185,20 +193,24 @@ function UsageSection({ report, t }: { report: Report; t: Text }) {
                 t("diagnostics.lastAcknowledgement"),
                 recency[a.lastAcknowledgement],
               ],
+            ]}
+          />
+          <Counts
+            caption={t("diagnostics.pagesByState")}
+            rows={[
               [t("incidents.states.open"), a.pagesByState.open],
               [t("incidents.states.acknowledged"), a.pagesByState.acknowledged],
               [t("incidents.states.resolved"), a.pagesByState.resolved],
               [t("incidents.states.exhausted"), a.pagesByState.exhausted],
+            ]}
+          />
+          <Counts
+            caption={t("diagnostics.steps.heading")}
+            rows={[
+              [t("diagnostics.steps.dispatch"), a.stepsByDisposition.dispatch],
+              [t("diagnostics.steps.skipped"), a.stepsByDisposition.skipped],
               [
-                t("incidents.dispositions.dispatch"),
-                a.stepsByDisposition.dispatch,
-              ],
-              [
-                t("incidents.dispositions.skipped"),
-                a.stepsByDisposition.skipped,
-              ],
-              [
-                t("incidents.dispositions.uncovered"),
+                t("diagnostics.steps.uncovered"),
                 a.stepsByDisposition.uncovered,
               ],
             ]}
@@ -234,7 +246,7 @@ function UsageSection({ report, t }: { report: Report; t: Text }) {
           />
         </>
       ) : (
-        <p>{t("diagnostics.unavailable")}</p>
+        <Unavailable heading={t("diagnostics.activity")} t={t} />
       )}
     </>
   );
@@ -255,7 +267,6 @@ function AttentionSection({ report, t }: { report: Report; t: Text }) {
     "job.failed": t("diagnostics.faults.jobFailed"),
     "loop.failed": t("diagnostics.faults.loopFailed"),
     "request.failed": t("diagnostics.faults.requestFailed"),
-    "process.crashed": t("diagnostics.faults.processCrashed"),
   };
   const workRows = (counts: Partial<Record<WorkKind, number>>) =>
     nonZero(
@@ -266,7 +277,7 @@ function AttentionSection({ report, t }: { report: Report; t: Text }) {
       {summary.items === 0 && !summary.unavailable && (
         <p>{t("diagnostics.nothing")}</p>
       )}
-      {!attention && <p>{t("diagnostics.unavailable")}</p>}
+      {!attention && <Unavailable heading={t("diagnostics.lastWeek")} t={t} />}
       {attention && (
         <>
           <ChannelTable
@@ -289,12 +300,15 @@ function AttentionSection({ report, t }: { report: Report; t: Text }) {
             rows={nonZero([
               [t("diagnostics.uncoveredSteps"), attention.uncoveredSteps],
               [t("diagnostics.exhaustedPages"), attention.exhaustedPages],
-              ...workRows(attention.failedWork),
             ])}
+          />
+          <Counts
+            caption={t("diagnostics.failedWork")}
+            rows={workRows(attention.failedWork)}
           />
         </>
       )}
-      {!readiness && <p>{t("diagnostics.unavailable")}</p>}
+      {!readiness && <Unavailable heading={t("diagnostics.readiness")} t={t} />}
       {readiness && !readiness.ready && (
         <>
           <p role="alert">{t("diagnostics.notReady")}</p>
@@ -310,42 +324,55 @@ function AttentionSection({ report, t }: { report: Report; t: Text }) {
       </p>
       <Counts
         caption={t("diagnostics.faultsHeading")}
-        rows={nonZero([
-          ...entries(faults.counts).map(
+        rows={nonZero(
+          entries(faults.counts).map(
             ([kind, value]): Row => [faultLabels[kind], value],
           ),
-          ...workRows(faults.failedWork),
-        ])}
+        )}
+      />
+      <Counts
+        caption={t("diagnostics.failedWorkByKind")}
+        rows={workRows(faults.failedWork)}
       />
     </>
   );
 }
 function CopyReport({ report, t }: { report: Report; t: Text }) {
   const [status, setStatus] = useState<"copied" | "failed">();
+  const text = JSON.stringify(report, null, 2);
   return (
-    <p>
-      <button
-        type="button"
-        onClick={() => {
-          setStatus(undefined);
-          void Promise.resolve()
-            .then(() =>
-              navigator.clipboard.writeText(JSON.stringify(report, null, 2)),
-            )
-            .then(() => setStatus("copied"))
-            .catch(() => setStatus("failed"));
-        }}
-      >
-        {t("diagnostics.copy")}
-      </button>{" "}
-      {t("diagnostics.privacy")}
-      {status === "copied" && (
-        <span role="status"> {t("diagnostics.copied")}</span>
-      )}
+    <>
+      <p>
+        <button
+          type="button"
+          onClick={() => {
+            setStatus(undefined);
+            void Promise.resolve()
+              .then(() => navigator.clipboard.writeText(text))
+              .then(() => setStatus("copied"))
+              .catch(() => setStatus("failed"));
+          }}
+        >
+          {t("diagnostics.copy")}
+        </button>{" "}
+        {t("diagnostics.privacy")}
+        {status === "copied" && (
+          <span role="status"> {t("diagnostics.copied")}</span>
+        )}
+        {status === "failed" && (
+          <span role="alert"> {t("diagnostics.copyError")}</span>
+        )}
+      </p>
       {status === "failed" && (
-        <span role="alert"> {t("diagnostics.copyError")}</span>
+        <textarea
+          aria-label={t("diagnostics.reportText")}
+          readOnly
+          value={text}
+          rows={12}
+          style={{ width: "100%", fontFamily: "monospace" }}
+        />
       )}
-    </p>
+    </>
   );
 }
 /** Read-only summary for administrators; copying is the only way the report leaves the page. */

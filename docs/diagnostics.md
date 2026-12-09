@@ -11,11 +11,13 @@ Every value is a count, a yes or no, a time or a fixed label. The report never h
 - `activity`: the last 30 days of incidents, pages by state, delivery attempts by channel and outcome, escalation steps, time to acknowledge in buckets, steps that reached someone per page, and how recent the last incident and acknowledgement were.
 - `attention`: the last 7 days of failed deliveries by channel and reason, uncovered steps, exhausted pages and background work that ended failed.
 - `readiness`: the same readiness result and reasons as the health check.
-- `faults`: counts by fault kind and failed work by kind since the server started at `since`. These counts live in memory and reset on restart.
+- `faults`: counts of `job.attempt_failed`, `job.failed`, `loop.failed` and `request.failed`, and failed work by kind, since the server started at `since`. These counts live in memory and reset on restart. A crash stops the process, so `process.crashed` is logged but never counted.
+
+The "Needs attention" total counts failed deliveries, uncovered steps, exhausted pages and failed work from `attention`, readiness reasons, and `loop.failed` and `request.failed`. Attempts that failed are not counted, since a later attempt may succeed. Failed work in memory (`job.failed`) is counted only when `attention` could not be read, so the same failure is never counted twice.
 
 A section is `null` when its read failed or timed out; the screen says it could not be loaded. The report also carries `release`, the schema and contract versions and `generatedAt`.
 
-Nothing leaves the host. **Copy report** puts the JSON on the clipboard, and sharing it is the operator's choice.
+Nothing leaves the host. **Copy report** puts the JSON on the clipboard, and sharing it is the operator's choice. When the browser cannot copy, for example on a plain HTTP install, the screen shows the JSON in a read-only text box to select and copy by hand.
 
 ## Fault log lines
 
@@ -33,7 +35,9 @@ The server writes one JSON line per fault to the console with context `Escalator
 - `request.failed` (`error`): a tRPC procedure (`procedure`) failed with an internal error.
 - `process.crashed` (`error`): an uncaught exception is about to stop the process.
 
-`work` is a fixed work kind; watchdog jobs show as `health.watchdog` and unlisted kinds as `other`. `error`, when present, holds only the error `name`, `code`, up to three `causes` and up to eight code `frames` inside the app or `node_modules`. Messages are never logged. A repeated fault for the same subject logs at most once a minute; the next line carries `suppressed`, the number of lines skipped.
+`investigation.run` and `rules.propose` are failed by their own runtimes, not by the job runner, so they never write a `job.failed` line. They only appear in the 7-day failed work in `attention`.
+
+`work` is a fixed work kind; watchdog jobs show as `health.watchdog` and unlisted kinds as `other`. `error`, when present, holds only the error `name`, `code`, up to three `causes` and up to eight code `frames` inside the app or `node_modules`. Messages are never logged. A repeated fault logs at most one line per minute for each kind and subject; the next line carries `suppressed`, the number of lines skipped. Alert on the line being present, and read totals on the Diagnostics screen.
 
 Node still prints the raw uncaught error to stderr when the process crashes. Only the fault line is scrubbed, so treat crash output as sensitive.
 
