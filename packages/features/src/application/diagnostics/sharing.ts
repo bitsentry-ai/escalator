@@ -1,4 +1,5 @@
 import {
+  diagnosticsReportSchema,
   diagnosticsSharingSchema,
   hasCapability,
   maxSharedFrames,
@@ -97,8 +98,8 @@ function faultProperties(fault: SharedFault) {
     ...fault.subject,
     fault: fault.fault,
     count: fault.count,
-    ...(error ? { error_name: error.name } : {}),
-    ...(error?.code ? { error_code: error.code } : {}),
+    error_name: error?.name,
+    error_code: error?.code,
     error_causes: (error?.causes ?? []).map((cause) => cause.name),
     error_frames: (error?.frames ?? [])
       .slice(0, maxSharedFrames)
@@ -119,7 +120,9 @@ export function buildSharingBatch(input: {
   faults: readonly SharedFault[];
   dropped: number;
 }): string | undefined {
-  const { report } = input;
+  const checked = diagnosticsReportSchema.safeParse(input.report);
+  if (!checked.success) return undefined;
+  const report = checked.data;
   const common = {
     product: report.product,
     format: report.format,

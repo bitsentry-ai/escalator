@@ -3,7 +3,8 @@ import type { ReportSharingStore } from "@bitsentry-escalator/features/applicati
 import { acquire } from "../health/postgres-health.reader.js";
 
 const dueAgo = "now() - interval '24 hours'";
-/** One short statement per checkout; the connection is released before anything is sent. */
+/** One short statement per checkout; the connection is released before anything is sent,
+ * and an abort destroys it so a stalled database cannot hold up shutdown. */
 export class PostgresReportSharingStore implements ReportSharingStore {
   constructor(private readonly pool: Pool) {}
   async installId(signal: AbortSignal): Promise<string | null> {
@@ -33,7 +34,9 @@ export class PostgresReportSharingStore implements ReportSharingStore {
     sql: string,
     signal: AbortSignal,
   ): Promise<{ install_id: string }[]> {
-    const checkout = AbortSignal.any([signal, AbortSignal.timeout(1000)]);
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+    const checkout = AbortSignal.any([bounded, AbortSignal.timeout(1000)]);
+    checkout.throwIfAborted();
     const client = await acquire(
       Promise.resolve().then(() => {
         checkout.throwIfAborted();
@@ -41,8 +44,17 @@ export class PostgresReportSharingStore implements ReportSharingStore {
       }),
       checkout,
     );
-    let failed = false;
+    let released = false;
+    const release = (destroy: boolean) => {
+      if (released) return;
+      released = true;
+      client.release(destroy);
+    };
+    const destroy = () => release(true);
+    bounded.addEventListener("abort", destroy, { once: true });
+    if (bounded.aborted) destroy();
     try {
+      bounded.throwIfAborted();
       await client.query("BEGIN");
       await client.query("SET LOCAL statement_timeout = '1500ms'");
       await client.query("SET LOCAL lock_timeout = '500ms'");
@@ -50,10 +62,11 @@ export class PostgresReportSharingStore implements ReportSharingStore {
       await client.query("COMMIT");
       return rows;
     } catch (error) {
-      failed = true;
+      destroy();
       throw new Error("Report sharing state unavailable", { cause: error });
     } finally {
-      client.release(failed);
+      bounded.removeEventListener("abort", destroy);
+      release(false);
     }
   }
 }

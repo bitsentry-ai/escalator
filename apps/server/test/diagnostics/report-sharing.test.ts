@@ -50,6 +50,7 @@ function harness(
   const logs: string[] = [];
   const warnings: string[] = [];
   const store = { armedAt: 0, claims: [] as (string | null)[] };
+  const fail = { arm: false, report: false };
   let clock = 1;
   const faults = new FaultBuffer();
   const loop = new ReportSharingLoop({
@@ -59,6 +60,7 @@ function harness(
       installId: async () => installId,
       arm: async () => {
         calls.push("arm");
+        if (fail.arm) throw new Error("permission denied for acme");
         store.armedAt ||= clock++;
       },
       claim: async () => {
@@ -75,6 +77,7 @@ function harness(
     },
     report: async () => {
       calls.push("report");
+      if (fail.report) throw new Error("report read failed for acme");
       return report;
     },
     faults,
@@ -82,7 +85,7 @@ function harness(
     warn: (message) => warnings.push(message),
     now: () => Date.parse("2026-12-02T00:00:00.000Z"),
   });
-  return { loop, calls, requests, logs, warnings, store, faults };
+  return { loop, calls, requests, logs, warnings, store, faults, fail };
 }
 
 test("with sharing off nothing is scheduled, read, written or sent", async (t) => {
@@ -156,6 +159,27 @@ test("a failed send is swallowed, logged once and not retried", async () => {
     assert.match(warnings[0], /^Report sharing send failed: /);
     assert.equal(warnings[0].includes("secret"), false);
   }
+});
+
+test("unreadable sharing state warns once and sends nothing", async () => {
+  const { loop, calls, requests, warnings, fail } = harness();
+  fail.arm = true;
+  await loop.tick();
+  await loop.tick();
+  assert.deepEqual(calls, ["arm", "arm"]);
+  assert.equal(requests.length, 0);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /runtime-grants\.sql/);
+  assert.equal(warnings[0].includes("acme"), false);
+});
+
+test("a won claim with no report warns and sends nothing", async () => {
+  const { loop, requests, store, warnings, fail } = harness();
+  fail.report = true;
+  store.claims.push(installId);
+  await loop.tick();
+  assert.equal(requests.length, 0);
+  assert.deepEqual(warnings, ["Report sharing skipped: report unavailable"]);
 });
 
 test("overlapping ticks share one run and send once", async () => {

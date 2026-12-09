@@ -69,8 +69,9 @@ const errorFrame = z
   .string()
   .max(300)
   .regex(
-    /^[A-Za-z0-9_./@:-]+:\d{1,7}:\d{1,7}(?: (?:async )?[A-Za-z_$][A-Za-z0-9_$.<>]{0,80})?$/,
-  );
+    /^(?:node:[a-z_/]{1,80}|(?:apps|packages|node_modules)\/[A-Za-z0-9_./@-]+):\d{1,7}:\d{1,7}(?: (?:async )?[A-Za-z_$][A-Za-z0-9_$.<>]{0,80})?$/,
+  )
+  .refine((frame) => !frame.includes(".."));
 export const maxSharedFrames = 4;
 const faultEventProperties = {
   ...commonProperties,

@@ -50,7 +50,8 @@ rehearsal may use its exact loopback origin. Preserve the workspace ID on upgrad
 The composition supplies key/output-file paths and port 3000. Additional provider,
 readiness and watchdog configuration is described in the feature setup docs.
 
-Once a day the server shares an anonymous usage report with BitSentry. Add
+Builds that carry a sharing token send BitSentry a daily report of counts and up
+to 20 scrubbed errors, starting 24 hours after sharing is first on. Add
 `ESCALATOR_TELEMETRY=off` to `app.env` to turn this off; see
 [diagnostics.md](../diagnostics.md#sharing).
 

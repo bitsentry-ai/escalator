@@ -61,6 +61,7 @@ test(
       const armed = await migrator.query(
         "SELECT armed_at FROM escalator_report_sharing",
       );
+      assert.ok(armed.rows[0].armed_at instanceof Date);
       await store.arm(signal());
       assert.deepEqual(
         (await migrator.query("SELECT armed_at FROM escalator_report_sharing"))
@@ -72,6 +73,15 @@ test(
       assert.equal(await store.claim(signal()), null);
 
       await age("armed_at", 25);
+      const aged = await migrator.query(
+        "SELECT armed_at FROM escalator_report_sharing",
+      );
+      await store.arm(signal());
+      assert.deepEqual(
+        (await migrator.query("SELECT armed_at FROM escalator_report_sharing"))
+          .rows,
+        aged.rows,
+      );
       assert.equal(await store.claim(signal()), installId);
       assert.equal(await store.claim(signal()), null);
       await age("last_sent_at", 23);

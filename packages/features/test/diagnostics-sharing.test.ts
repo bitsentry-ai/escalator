@@ -6,6 +6,7 @@ import {
   responderIdSchema,
   sharedRelease,
   sharedReportKeys,
+  sharingEventSchemas,
   workspaceIdSchema,
   type DiagnosticsReport,
   type Role,
@@ -176,6 +177,73 @@ test("fault events keep four frames and drop what the registry refuses", () => {
   assert.equal(fault.properties.fault, "request.failed");
   assert.equal((fault.properties.error_frames as string[]).length, 4);
   assert.equal((fault.properties.error_causes as string[]).length, 6);
+});
+
+test("a key outside the registry is refused in both events", () => {
+  const leaking: SharedFault = {
+    fault: "request.failed",
+    subject: { procedure: "services.get", host: "db.internal" },
+    count: 1,
+  };
+  const sent = batch(build([fullFault(0), leaking], 0, { ...biggest }));
+  assert.equal(sent.batch.length, 2);
+  assert.equal(sent.batch[0].properties.faults_dropped, 1);
+  const [report, fault] = sent.batch;
+  for (const [name, properties] of [
+    ["escalator_report", report.properties],
+    ["escalator_fault", fault.properties],
+  ] as const) {
+    assert.equal(sharingEventSchemas[name].safeParse(properties).success, true);
+    for (const extra of ["host", "workspaceId", "message"])
+      assert.equal(
+        sharingEventSchemas[name].safeParse({ ...properties, [extra]: "acme" })
+          .success,
+        false,
+        `${name} ${extra}`,
+      );
+  }
+  assert.equal(
+    build([], 0, { ...biggest, workspaceId: "acme" } as DiagnosticsReport),
+    undefined,
+  );
+  assert.equal(
+    build([], 0, {
+      ...biggest,
+      faults: { ...biggest.faults, host: "db.internal" },
+    } as DiagnosticsReport),
+    undefined,
+  );
+});
+
+test("frames outside the code tree are refused", () => {
+  const [, fault] = batch(build([fullFault(0)], 0, { ...biggest })).batch;
+  for (const frame of [
+    "https://internal.corp/api:1:2",
+    "alice@host.local:1:2",
+    "/home/alice/app.ts:1:2",
+    "apps/../secret.ts:1:2",
+  ])
+    assert.equal(
+      sharingEventSchemas.escalator_fault.safeParse({
+        ...fault.properties,
+        error_frames: [frame],
+      }).success,
+      false,
+      frame,
+    );
+  for (const frame of [
+    "node:internal/process/task_queues:95:5 processTicksAndRejections",
+    "node_modules/pg/lib/client.js:10:2",
+    "packages/features/dist/a.js:1:2 async run",
+  ])
+    assert.equal(
+      sharingEventSchemas.escalator_fault.safeParse({
+        ...fault.properties,
+        error_frames: [frame],
+      }).success,
+      true,
+      frame,
+    );
 });
 
 test("the largest report with 20 full faults is trimmed to fit and keeps the report", () => {

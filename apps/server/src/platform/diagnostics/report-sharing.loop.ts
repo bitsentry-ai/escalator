@@ -20,11 +20,9 @@ export interface ReportSharingLoopOptions {
   log(message: string): void;
   warn(message: string): void;
   now?: () => number;
-  firstDelayMs?: number;
-  intervalMs?: number;
 }
 export const sharingNotice =
-  "Report sharing is on: once a day a report of counts and up to 20 scrubbed errors (the same content as EscalatorFault log lines) is sent to BitSentry. To turn it off, set ESCALATOR_TELEMETRY=off in app.env and restart. See docs/diagnostics.md.";
+  "Report sharing is on: once a day a report of counts and up to 20 scrubbed errors (a subset of the EscalatorFault log lines) is sent to BitSentry. To turn it off, set ESCALATOR_TELEMETRY=off in app.env and restart. See docs/diagnostics.md.";
 /** Never throws into the server and never records its own failures as faults. */
 export class ReportSharingLoop
   implements OnApplicationBootstrap, OnModuleDestroy
@@ -33,11 +31,12 @@ export class ReportSharingLoop
   private running: Promise<void> | undefined;
   private controller: AbortController | undefined;
   private stopped = false;
+  private warnedState = false;
   constructor(private readonly options: ReportSharingLoopOptions) {}
   onApplicationBootstrap(): void {
     if (this.options.sharing !== "on" || this.stopped) return;
     this.options.log(sharingNotice);
-    this.schedule(this.options.firstDelayMs ?? 5 * 60_000);
+    this.schedule(5 * 60_000);
   }
   async onModuleDestroy(): Promise<void> {
     this.stopped = true;
@@ -59,7 +58,7 @@ export class ReportSharingLoop
   private schedule(delayMs: number): void {
     this.timer = setTimeout(() => {
       void this.tick().then(() => {
-        if (!this.stopped) this.schedule(this.options.intervalMs ?? 3_600_000);
+        if (!this.stopped) this.schedule(3_600_000);
       });
     }, delayMs);
     this.timer.unref();
@@ -69,19 +68,36 @@ export class ReportSharingLoop
     this.controller = controller;
     const { signal } = controller;
     const { store, destination } = this.options;
-    await store.arm(signal);
-    const installId = await store.claim(signal);
-    if (!installId) return;
+    let installId: string | null;
+    try {
+      await store.arm(signal);
+      installId = await store.claim(signal);
+    } catch {
+      if (!signal.aborted && !this.warnedState) {
+        this.warnedState = true;
+        this.options.warn(
+          "Report sharing skipped: sharing state unavailable. After an upgrade, re-run deploy/runtime-grants.sql.",
+        );
+      }
+      return;
+    }
+    if (!installId || signal.aborted) return;
     const taken = this.options.faults?.take() ?? { faults: [], dropped: 0 };
-    const report = await this.options.report();
-    const body = buildSharingBatch({
-      token: destination.token,
-      installId,
-      timestamp: new Date((this.options.now ?? Date.now)()).toISOString(),
-      report,
-      ...taken,
-    });
-    if (body === undefined || signal.aborted) return;
+    const report = await this.options.report().catch(() => undefined);
+    if (signal.aborted) return;
+    const body =
+      report &&
+      buildSharingBatch({
+        token: destination.token,
+        installId,
+        timestamp: new Date((this.options.now ?? Date.now)()).toISOString(),
+        report,
+        ...taken,
+      });
+    if (!body) {
+      this.options.warn("Report sharing skipped: report unavailable");
+      return;
+    }
     let status: number;
     try {
       ({ status } = await this.options.transport.send({
