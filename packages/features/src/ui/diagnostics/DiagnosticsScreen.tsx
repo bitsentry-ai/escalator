@@ -16,7 +16,7 @@ const cell = { textAlign: "left", padding: "4px 8px" } as const;
 function Counts({ caption, rows }: { caption: string; rows: Row[] }) {
   if (!rows.length) return null;
   return (
-    <table style={{ borderCollapse: "collapse", marginBottom: 12 }}>
+    <table style={{ borderCollapse: "collapse", marginBottom: 12, minWidth: "min(100%, 24rem)" }}>
       <caption style={{ textAlign: "left", fontWeight: 600 }}>
         {caption}
       </caption>
