@@ -292,3 +292,4 @@ export * from "./rules/report-detail-projection.js";
 export * from "./diagnostics/scrub.js";
 export * from "./diagnostics/recorder.js";
 export * from "./diagnostics/diagnostics.use-cases.js";
+export * from "./diagnostics/sharing.js";

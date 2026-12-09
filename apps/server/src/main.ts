@@ -36,6 +36,7 @@ import {
   DeploymentPreflight,
   DiagnosticsUseCases,
   FaultRecorder,
+  ReportSharingStatus,
   DEPLOYMENT_MAX_BYTES,
   HEARTBEAT_MAX_BYTES,
 } from "@bitsentry-escalator/features/application";
@@ -70,6 +71,7 @@ export async function createApp() {
     const deploymentQueries = app.get(DeploymentQueries);
     const deploymentPreflight = app.get(DeploymentPreflight);
     const diagnostics = app.get(DiagnosticsUseCases);
+    const sharing = app.get(ReportSharingStatus);
     app.use("/v1/deploys", signalBodyParser(DEPLOYMENT_MAX_BYTES));
     app.use("/v1/heartbeats", signalBodyParser(HEARTBEAT_MAX_BYTES));
     app.use("/v1/ingest", signalBodyParser());
@@ -125,6 +127,7 @@ export async function createApp() {
           investigationSettings,
           investigationSourceCatalog,
           diagnostics,
+          sharing,
           secretWriter,
           workspaceId: db.workspaceId,
         }),

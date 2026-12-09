@@ -130,3 +130,4 @@ export * from "./rule-report-detail.js";
 
 export * from "./compatibility.js";
 export * from "./diagnostics.js";
+export * from "./diagnostics-sharing.js";

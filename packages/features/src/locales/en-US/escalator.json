@@ -1090,7 +1090,11 @@
     "copied": "Report copied.",
     "copyError": "Could not copy automatically. Select the text below and copy it.",
     "reportText": "Report text",
-    "privacy": "Nothing is sent anywhere. Share this report only if you choose to."
+    "sharingHeading": "Sharing with BitSentry",
+    "sharingOn": "Once a day, this server sends this report and up to 20 recent errors to BitSentry. Errors carry only their names, codes and code locations, never messages. To turn this off, set ESCALATOR_TELEMETRY=off in app.env, then restart Escalator.",
+    "installId": "Install ID",
+    "installIdHelp": "Quote this ID when you ask BitSentry to delete what this server sent.",
+    "sharingOff": "Nothing is sent to BitSentry. Sharing the copied report is your choice."
   },
   "appError": {
     "message": "This screen failed to load. Reload the page.",

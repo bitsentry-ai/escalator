@@ -14,7 +14,10 @@ export function DiagnosticsRoute({
 }) {
   const { t } = useTranslation("escalator");
   const diagnostics = useMemo<DiagnosticsClient>(
-    () => ({ report: () => client.query("diagnostics.report") }),
+    () => ({
+      report: () => client.query("diagnostics.report"),
+      sharing: () => client.query("diagnostics.sharing"),
+    }),
     [client],
   );
   return (

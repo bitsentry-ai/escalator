@@ -1090,7 +1090,11 @@
     "copied": "Laporan disalin.",
     "copyError": "Tidak dapat menyalin secara otomatis. Pilih teks di bawah lalu salin.",
     "reportText": "Teks laporan",
-    "privacy": "Tidak ada yang dikirim ke mana pun. Bagikan laporan ini hanya jika Anda memilihnya."
+    "sharingHeading": "Berbagi dengan BitSentry",
+    "sharingOn": "Sekali sehari, server ini mengirim laporan ini dan hingga 20 galat terbaru ke BitSentry. Galat hanya memuat nama, kode, dan lokasi kodenya, tidak pernah pesannya. Untuk mematikannya, setel ESCALATOR_TELEMETRY=off di app.env, lalu mulai ulang Escalator.",
+    "installId": "ID instalasi",
+    "installIdHelp": "Sebutkan ID ini saat Anda meminta BitSentry menghapus data yang dikirim server ini.",
+    "sharingOff": "Tidak ada yang dikirim ke BitSentry. Membagikan laporan yang disalin adalah pilihan Anda."
   },
   "appError": {
     "message": "Layar ini gagal dimuat. Muat ulang halaman.",

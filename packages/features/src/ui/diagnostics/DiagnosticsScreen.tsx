@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   setupMilestones,
   type DiagnosticsReport,
+  type DiagnosticsSharing,
   type PagingChannel,
   type WorkKind,
 } from "../../contracts/index.js";
@@ -354,8 +355,7 @@ function CopyReport({ report, t }: { report: Report; t: Text }) {
           }}
         >
           {t("diagnostics.copy")}
-        </button>{" "}
-        {t("diagnostics.privacy")}
+        </button>
         {status === "copied" && (
           <span role="status"> {t("diagnostics.copied")}</span>
         )}
@@ -375,7 +375,33 @@ function CopyReport({ report, t }: { report: Report; t: Text }) {
     </>
   );
 }
-/** Read-only summary for administrators; copying is the only way the report leaves the page. */
+function SharingPanel({
+  sharing,
+  t,
+}: {
+  sharing: DiagnosticsSharing;
+  t: Text;
+}) {
+  return (
+    <>
+      <h2>{t("diagnostics.sharingHeading")}</h2>
+      {sharing.sharing === "on" ? (
+        <>
+          <p>{t("diagnostics.sharingOn")}</p>
+          {sharing.installId && (
+            <p>
+              {t("diagnostics.installId")}: <code>{sharing.installId}</code>{" "}
+              {t("diagnostics.installIdHelp")}
+            </p>
+          )}
+        </>
+      ) : (
+        <p>{t("diagnostics.sharingOff")}</p>
+      )}
+    </>
+  );
+}
+/** Read-only summary for administrators. The server, not this page, shares the daily report. */
 export function DiagnosticsScreen({
   client,
   t,
@@ -386,6 +412,7 @@ export function DiagnosticsScreen({
   const [loaded, setLoaded] = useState<{
     client: DiagnosticsClient;
     report: Report;
+    sharing?: DiagnosticsSharing;
   }>();
   const [error, setError] = useState(false),
     [loading, setLoading] = useState(true);
@@ -395,8 +422,12 @@ export function DiagnosticsScreen({
     setLoading(true);
     setError(false);
     try {
-      const report = await client.report();
-      if (current === generation.current) setLoaded({ client, report });
+      const [report, sharing] = await Promise.all([
+        client.report(),
+        client.sharing().catch(() => undefined),
+      ]);
+      if (current === generation.current)
+        setLoaded({ client, report, sharing });
     } catch {
       if (current === generation.current) setError(true);
     } finally {
@@ -410,6 +441,7 @@ export function DiagnosticsScreen({
     };
   }, [refresh]);
   const report = loaded?.client === client ? loaded.report : undefined;
+  const sharing = loaded?.client === client ? loaded.sharing : undefined;
   return (
     <section aria-label={t("diagnostics.heading")}>
       <h1>{t("diagnostics.heading")}</h1>
@@ -432,6 +464,7 @@ export function DiagnosticsScreen({
           <h2>{t("diagnostics.attention")}</h2>
           <AttentionSection report={report} t={t} />
           <CopyReport report={report} t={t} />
+          {sharing && <SharingPanel sharing={sharing} t={t} />}
         </>
       )}
     </section>

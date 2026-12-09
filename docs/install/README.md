@@ -50,6 +50,10 @@ rehearsal may use its exact loopback origin. Preserve the workspace ID on upgrad
 The composition supplies key/output-file paths and port 3000. Additional provider,
 readiness and watchdog configuration is described in the feature setup docs.
 
+Once a day the server shares an anonymous usage report with BitSentry. Add
+`ESCALATOR_TELEMETRY=off` to `app.env` to turn this off; see
+[diagnostics.md](../diagnostics.md#sharing).
+
 ## Database, grants and bootstrap
 
 From the standalone workspace, after reviewing secrets and mounts:
@@ -80,7 +84,9 @@ docker compose run --rm --no-deps app \
 The migration role needs the privileges specified by the supplied role setup,
 including RLS bypass for existing cross-workspace migration backfills. Never use
 it for normal app connections. The grant script refuses privileged or owning
-application roles. Review existing grants when upgrading a non-fresh role.
+application roles. Review existing grants when upgrading a non-fresh role. Every
+upgrade must re-run `deploy/runtime-grants.sql` after migrating, since new tables
+need their grants.
 
 Bootstrap creates a one-use grant in the private operator file, valid for fifteen
 minutes. Read it through your authorized local operator channel, enter it in the

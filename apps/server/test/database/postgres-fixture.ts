@@ -121,6 +121,13 @@ export async function postgresFixture(
       );
     };
     await prepareCompatibility();
+    const grantReportSharing = async (list: readonly Migration[]) => {
+      if (list.some((item) => item.name === "0035_report_sharing.sql"))
+        await admin.query(
+          `GRANT SELECT, UPDATE(armed_at, last_sent_at) ON escalator_report_sharing TO ${identifier(current.role)}`,
+        );
+    };
+    await grantReportSharing(migrations);
     for (const table of [
       "escalator_workspace",
       "escalator_service",
@@ -401,6 +408,7 @@ export async function postgresFixture(
         await grantRecording(next);
         await grantAccounting(next);
         await grantMaintenance(next);
+        await grantReportSharing(next);
       },
       async dispose() {
         try {

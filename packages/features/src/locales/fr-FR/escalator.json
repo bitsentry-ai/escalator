@@ -1090,7 +1090,11 @@
     "copied": "Rapport copié.",
     "copyError": "Copie automatique impossible. Sélectionnez le texte ci-dessous et copiez-le.",
     "reportText": "Texte du rapport",
-    "privacy": "Rien n'est envoyé nulle part. Partagez ce rapport seulement si vous le décidez."
+    "sharingHeading": "Partage avec BitSentry",
+    "sharingOn": "Une fois par jour, ce serveur envoie ce rapport et jusqu'à 20 erreurs récentes à BitSentry. Les erreurs ne contiennent que leur nom, leur code et leur emplacement dans le code, jamais de message. Pour désactiver l'envoi, définissez ESCALATOR_TELEMETRY=off dans app.env, puis redémarrez Escalator.",
+    "installId": "Identifiant d'installation",
+    "installIdHelp": "Indiquez cet identifiant si vous demandez à BitSentry de supprimer ce que ce serveur a envoyé.",
+    "sharingOff": "Rien n'est envoyé à BitSentry. Partager le rapport copié reste votre choix."
   },
   "appError": {
     "message": "Cet écran n'a pas pu se charger. Rechargez la page.",

@@ -5,9 +5,18 @@ import {
   FaultRecorder,
   HealthDeployment,
   OperationalHealthHttp,
+  ReportSharingStatus,
 } from "@bitsentry-escalator/features/application";
 import { parseRelease } from "@bitsentry-escalator/features/contracts";
-import { DiagnosticsModule } from "../../platform/diagnostics/faults.js";
+import { PublicHttpsChannelTransport } from "@bitsentry-escalator/features/channels";
+import {
+  DiagnosticsModule,
+  reportSharing,
+  sharedFaults,
+} from "../../platform/diagnostics/faults.js";
+import { sharingDestination } from "../../platform/diagnostics/sharing-destination.js";
+import { ReportSharingLoop } from "../../platform/diagnostics/report-sharing.loop.js";
+import { PostgresReportSharingStore } from "../../platform/database/postgres-report-sharing.store.js";
 import { PostgresDiagnosticsReader } from "../../platform/database/postgres-diagnostics.reader.js";
 import { standaloneAdapterCompatibility } from "../../platform/database/compatibility.js";
 import { OperationalHealthController } from "../../platform/health/health.controller.js";
@@ -27,7 +36,7 @@ import {
 } from "@bitsentry-escalator/features/application";
 import { PostgresPagingRepository } from "../../platform/database/paging.repository.js";
 import { EscalatorAcknowledgementController } from "../../platform/http/ack/ack.controller.js";
-import { Module } from "@nestjs/common";
+import { ConsoleLogger, Module } from "@nestjs/common";
 import {
   DatabaseModule,
   StandaloneDatabase,
@@ -49,7 +58,12 @@ import { standalonePagingRuntime } from "./runtime.js";
     EscalatorAcknowledgementController,
     OperationalHealthController,
   ],
-  exports: [IncidentUseCases, ConfigurationUseCases, DiagnosticsUseCases],
+  exports: [
+    IncidentUseCases,
+    ConfigurationUseCases,
+    DiagnosticsUseCases,
+    ReportSharingStatus,
+  ],
   providers: [
     {
       provide: HealthDeployment,
@@ -86,6 +100,35 @@ import { standalonePagingRuntime } from "./runtime.js";
             contractVersion: standaloneAdapterCompatibility.contractVersion,
           },
         ),
+    },
+    {
+      provide: ReportSharingStatus,
+      inject: [StandaloneDatabase],
+      useFactory: (db: StandaloneDatabase) =>
+        new ReportSharingStatus(
+          reportSharing,
+          new PostgresReportSharingStore(db.pool),
+        ),
+    },
+    {
+      provide: ReportSharingLoop,
+      inject: [StandaloneDatabase, DiagnosticsUseCases],
+      useFactory: (
+        db: StandaloneDatabase,
+        diagnostics: DiagnosticsUseCases,
+      ) => {
+        const logger = new ConsoleLogger("EscalatorReportSharing");
+        return new ReportSharingLoop({
+          sharing: reportSharing,
+          destination: sharingDestination,
+          store: new PostgresReportSharingStore(db.pool),
+          transport: new PublicHttpsChannelTransport(),
+          report: () => diagnostics.sharedReport(db.workspaceId),
+          faults: sharedFaults,
+          log: (message) => logger.log(message),
+          warn: (message) => logger.warn(message),
+        });
+      },
     },
     {
       provide: ConfigurationUseCases,

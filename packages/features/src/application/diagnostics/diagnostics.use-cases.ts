@@ -61,20 +61,24 @@ export class DiagnosticsUseCases {
   report(actor: Actor): Promise<DiagnosticsReport> {
     if (!hasCapability(actor.role, "audit:read"))
       return Promise.reject(new DiagnosticsAccessError("forbidden"));
+    return this.sharedReport(actor.workspaceId);
+  }
+  /** For the host's own trusted workspace, with no signed-in actor. Shares the read and
+   * cache with `report`. */
+  sharedReport(workspaceId: WorkspaceId): Promise<DiagnosticsReport> {
     const now = this.now();
     const cached = this.cached;
     if (
-      cached?.workspaceId === actor.workspaceId &&
+      cached?.workspaceId === workspaceId &&
       now >= cached.at &&
       now - cached.at < cacheMs
     )
       return Promise.resolve(cached.report);
-    if (this.pending?.workspaceId === actor.workspaceId)
-      return this.pending.report;
-    const report = this.build(actor.workspaceId).finally(() => {
+    if (this.pending?.workspaceId === workspaceId) return this.pending.report;
+    const report = this.build(workspaceId).finally(() => {
       if (this.pending?.report === report) this.pending = undefined;
     });
-    this.pending = { workspaceId: actor.workspaceId, report };
+    this.pending = { workspaceId, report };
     return report;
   }
   private async build(workspaceId: WorkspaceId): Promise<DiagnosticsReport> {

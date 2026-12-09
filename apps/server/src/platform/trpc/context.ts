@@ -22,6 +22,7 @@ import type {
   DeploymentQueries,
   DeploymentPreflight,
   DiagnosticsUseCases,
+  ReportSharingStatus,
 } from "@bitsentry-escalator/features/application";
 export interface AppContext {
   rules: RuleManagement;
@@ -43,6 +44,7 @@ export interface AppContext {
   investigationSettings: InvestigationSettingsUseCases;
   investigationSourceCatalog: InvestigationSourceCatalog;
   diagnostics: DiagnosticsUseCases;
+  sharing: ReportSharingStatus;
   req: Request;
   res: Response;
   auth: LocalAuthService;

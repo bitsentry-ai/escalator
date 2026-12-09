@@ -1090,7 +1090,11 @@
     "copied": "报告已复制。",
     "copyError": "无法自动复制。请选中下方文本并手动复制。",
     "reportText": "报告文本",
-    "privacy": "不会向任何地方发送数据。是否分享此报告由您决定。"
+    "sharingHeading": "与 BitSentry 共享",
+    "sharingOn": "此服务器每天向 BitSentry 发送一次本报告以及最多 20 条近期错误。错误仅包含名称、代码和代码位置，从不包含错误消息。如需关闭，请在 app.env 中设置 ESCALATOR_TELEMETRY=off，然后重启 Escalator。",
+    "installId": "安装 ID",
+    "installIdHelp": "请求 BitSentry 删除此服务器发送的数据时，请提供此 ID。",
+    "sharingOff": "不会向 BitSentry 发送任何内容。是否分享复制的报告由您决定。"
   },
   "appError": {
     "message": "此页面加载失败。请重新加载页面。",

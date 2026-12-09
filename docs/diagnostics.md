@@ -17,7 +17,21 @@ The "Needs attention" total counts failed deliveries, uncovered steps, exhausted
 
 A section is `null` when its read failed or timed out; the screen says it could not be loaded. The report also carries `release`, the schema and contract versions and `generatedAt`.
 
-Nothing leaves the host. **Copy report** puts the JSON on the clipboard, and sharing it is the operator's choice. When the browser cannot copy, for example on a plain HTTP install, the screen shows the JSON in a read-only text box to select and copy by hand.
+**Copy report** puts the JSON on the clipboard. When the browser cannot copy, for example on a plain HTTP install, the screen shows the JSON in a read-only text box to select and copy by hand.
+
+## Sharing
+
+Sharing is on by default once a build carries a destination token. A build with an empty token never shares, and the screen says nothing is sent. The query `diagnostics.sharing` (also `audit:read`) tells the screen whether sharing is on and shows the install ID.
+
+- **What**: this report, flattened, plus up to 20 distinct scrubbed faults seen by the sending process since its last send. A fault carries its kind, its fixed subject fields, a count, and the error name, code, cause names and up to four code locations (`path:line:column function`), the same content as the `EscalatorFault` log lines. Error names, codes and code locations come from the code that failed, so they are not fixed labels. Messages are never sent. The workspace ID, host names, URLs, names, contact details and incident text are never sent. When the request would pass 14,000 bytes, faults are left out and counted in `faults_dropped`.
+- **When**: the first send is 24 hours after sharing is first on, then once a day. The server checks about once an hour. A failed send is not retried until the next day and writes one warning line.
+- **Where**: PostHog Cloud at `https://eu.i.posthog.com`. Like any HTTPS request, the receiving service sees the server's public IP address; it is not part of the report. The request needs outbound HTTPS; when it is blocked, the send is skipped.
+- **Who**: a random install ID, created by the database migration and kept in the database. It is not derived from the workspace ID.
+- **Which process**: when several server processes share one database, one of them sends each day, and the faults are only those that process saw.
+
+To turn sharing off, set `ESCALATOR_TELEMETRY=off` or `DO_NOT_TRACK=1` in `app.env`, then restart. Any `ESCALATOR_TELEMETRY` value other than `on` turns it off, and any `DO_NOT_TRACK` value other than empty or `0` turns it off. Setting either on the host shell does nothing, because the container only reads `app.env`. On start with sharing on, the server logs one line saying so.
+
+To ask BitSentry to delete what a server sent, send its install ID, shown on the Diagnostics screen, to db@bitsentry.ai.
 
 ## Fault log lines
 
