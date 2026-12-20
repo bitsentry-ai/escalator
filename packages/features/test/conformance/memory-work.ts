@@ -114,23 +114,19 @@ export function memoryDue(
   now: Date,
 ): WorkDue[] {
   validateWorkDue(input);
-  const found: WorkDue[] = [];
-  for (const queue of ["job", "outbox"] as const)
-    for (const kind of input.kinds[queue]) {
-      const count = rows.filter(
-        (row) =>
-          row.workspaceId === input.workspaceId &&
-          row.queue === queue &&
-          row.intent.kind === kind &&
-          ((row.state === "pending" &&
-            Date.parse(row.intent.dueAt) <= now.getTime()) ||
-            (row.state === "running" &&
-              Date.parse(row.leaseExpiresAt!) <= now.getTime())),
-      ).length;
-      if (count > 0)
-        found.push({ queue, kind, count: Math.min(count, input.limit) });
-    }
-  return found;
+  return input.kinds.flatMap((kind) => {
+    const count = rows.filter(
+      (row) =>
+        row.workspaceId === input.workspaceId &&
+        row.queue === input.queue &&
+        row.intent.kind === kind &&
+        ((row.state === "pending" &&
+          Date.parse(row.intent.dueAt) <= now.getTime()) ||
+          (row.state === "running" &&
+            Date.parse(row.leaseExpiresAt!) <= now.getTime())),
+    ).length;
+    return count > 0 ? [{ kind, count: Math.min(count, input.limit) }] : [];
+  });
 }
 export function memoryClaim(
   rows: MemoryWork[],

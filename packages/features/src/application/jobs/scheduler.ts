@@ -1,6 +1,6 @@
 import { SchedulerProgress } from "../health/progress.js";
 import type { WorkspaceId } from "../../contracts/index.js";
-import type { DurableWorkStore, WorkQueue } from "./ports.js";
+import type { DurableWorkStore, WorkDue, WorkQueue } from "./ports.js";
 import {
   DurableWorkRunner,
   type RunnerOptions,
@@ -138,43 +138,56 @@ export class DurableWorkScheduler {
     const limit = Math.max(1, ...counts);
     // One read-only peek per queue and interval replaces a claim transaction per idle
     // worker; each queue peeks alone so a slow job scan cannot delay outbox delivery.
-    this.loops = queues.map(
-      (queue) =>
-        new WorkPoller(
-          async () => {
-            const found = await due({
+    this.loops = queues.map((queue) => {
+      const queued = workerSlots.filter((worker) => worker.queue === queue);
+      return new WorkPoller(
+        async () => {
+          let found: readonly WorkDue[];
+          try {
+            found = await due({
               workspaceId,
-              kinds: { job: [], outbox: [], [queue]: queueKinds[queue] },
+              queue,
+              kinds: queueKinds[queue],
               limit,
             });
-            if (!this.running) return "idle";
-            const wanted = new Map<number, number>();
-            for (const entry of found) {
-              const lane =
-                entry.queue === "outbox"
-                  ? lanes.length
-                  : laneOf.get(entry.kind);
-              if (entry.queue === queue && lane !== undefined)
-                wanted.set(lane, (wanted.get(lane) ?? 0) + entry.count);
-            }
-            for (const worker of workerSlots) {
-              const drain = drains[worker.index];
-              if (worker.queue !== queue || drain.busy) continue;
-              const count = wanted.get(worker.lane) ?? 0;
-              if (count > 0) {
-                wanted.set(worker.lane, count - 1);
-                drain.wake();
-              } else if (worker.monitored)
-                this.health.record(worker.index, "idle");
-            }
-            return "idle";
-          },
-          {
-            ...pollerOptions,
-            onError: (error) => pollerOptions.onError(queue, error),
-          },
-        ),
-    );
+          } catch (error) {
+            // Without the hint every free worker claims as it did before peeking.
+            if (this.running)
+              for (const worker of queued) drains[worker.index].wake();
+            throw error;
+          }
+          if (!this.running) return "idle";
+          const wanted = new Map<number, number>();
+          for (const entry of found) {
+            const lane =
+              queue === "outbox" ? lanes.length : laneOf.get(entry.kind);
+            if (lane !== undefined)
+              wanted.set(lane, (wanted.get(lane) ?? 0) + entry.count);
+          }
+          this.dispatch(queued, wanted);
+          return "idle";
+        },
+        {
+          ...pollerOptions,
+          onError: (error) => pollerOptions.onError(queue, error),
+        },
+      );
+    });
+  }
+  /** Wake free workers up to each lane's due count; the rest record a successful idle peek. */
+  private dispatch(
+    workers: readonly { index: number; lane: number; monitored: boolean }[],
+    wanted: Map<number, number>,
+  ): void {
+    for (const worker of workers) {
+      const drain = this.drains[worker.index];
+      if (drain.busy) continue;
+      const count = wanted.get(worker.lane) ?? 0;
+      if (count > 0) {
+        wanted.set(worker.lane, count - 1);
+        drain.wake();
+      } else if (worker.monitored) this.health.record(worker.index, "idle");
+    }
   }
   start(): void {
     if (this.stopping) throw new Error("Work scheduler is stopping");

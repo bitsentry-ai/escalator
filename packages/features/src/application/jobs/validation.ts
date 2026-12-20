@@ -37,10 +37,8 @@ const distinct = (values: string[]) => new Set(values).size === values.length;
 const dueSchema = z
   .object({
     workspaceId: workspaceIdSchema,
-    kinds: z.strictObject({
-      job: z.array(kind).max(128).refine(distinct),
-      outbox: z.array(kind).max(128).refine(distinct),
-    }),
+    queue: queueSchema,
+    kinds: z.array(kind).min(1).max(128).refine(distinct),
     limit: z.number().int().min(1).max(64),
   })
   .strict();

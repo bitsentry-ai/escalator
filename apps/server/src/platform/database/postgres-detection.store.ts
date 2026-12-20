@@ -21,10 +21,7 @@ export function postgresDetectionStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): DetectionRecordStore {
-  async function read<K extends "binding" | "group" | "alert" | "processed">(
-    kind: K,
-    id: string,
-  ) {
+  async function read(kind: "group" | "alert" | "processed", id: string) {
     const result = await connection.query<{ data: Record<string, unknown> }>(
       `SELECT data FROM escalator_detection_${kind} WHERE workspace_id=$1 AND id=$2`,
       [scope, id],

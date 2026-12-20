@@ -60,11 +60,11 @@ export interface DurableWorkStore {
 }
 export interface WorkDueQuery {
   workspaceId: WorkspaceId;
-  kinds: Readonly<Record<WorkQueue, readonly string[]>>;
+  queue: WorkQueue;
+  kinds: readonly string[];
   limit: number;
 }
 export interface WorkDue {
-  queue: WorkQueue;
   kind: string;
   count: number;
 }

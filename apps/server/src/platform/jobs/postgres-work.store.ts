@@ -20,7 +20,7 @@ function table(queue: WorkQueue): string {
   if (queue === "outbox") return "escalator_outbox";
   throw new Error("Invalid work queue");
 }
-/** The pool belongs to the host. Only short claim/settle transactions live here. */
+/** The pool belongs to the host. Only short claim, settle and due-peek transactions live here. */
 export class PostgresWorkStore implements DurableWorkStore {
   constructor(private readonly pool: Pool) {}
   private async scoped<T>(
@@ -40,20 +40,15 @@ export class PostgresWorkStore implements DurableWorkStore {
   }
   async due(input: WorkDueQuery): Promise<WorkDue[]> {
     validateWorkDue(input);
-    const queues = (["job", "outbox"] as const).filter(
-      (queue) => input.kinds[queue].length > 0,
-    );
-    if (!queues.length) return [];
+    const relation = table(input.queue);
     return scopedTransaction(
       this.pool,
       input.workspaceId,
       { statementTimeout: "5s", readOnly: true, compatibility: "read" },
-      async (client) => {
-        const found: WorkDue[] = [];
-        for (const queue of queues) {
-          const relation = table(queue);
-          // A stable clock and separate branches let the pending scan stop at the due_at bound.
-          const result = await client.query<{ kind: string; count: number }>(
+      async (client) =>
+        // A stable clock and separate branches let the pending scan stop at the due_at bound.
+        (
+          await client.query<WorkDue>(
             `SELECT kind, LEAST(count(*), $3)::integer AS count FROM (
               SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
                 AND state = 'pending' AND due_at <= statement_timestamp()
@@ -61,13 +56,9 @@ export class PostgresWorkStore implements DurableWorkStore {
               SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
                 AND state = 'running' AND lease_expires_at <= statement_timestamp()
             ) AS due GROUP BY kind ORDER BY kind`,
-            [input.workspaceId, [...input.kinds[queue]], input.limit],
-          );
-          for (const row of result.rows)
-            found.push({ queue, kind: row.kind, count: row.count });
-        }
-        return found;
-      },
+            [input.workspaceId, [...input.kinds], input.limit],
+          )
+        ).rows,
     );
   }
   async claim(

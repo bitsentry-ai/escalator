@@ -17,8 +17,8 @@ export function postgresHeartbeatStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): HeartbeatRecordStore {
-  async function read<K extends "probe" | "state" | "receipt" | "grant">(
-    kind: K,
+  async function read(
+    kind: "probe" | "state" | "grant",
     key: "id" | "probe_id" | "token_hash",
     value: string,
     lock = false,

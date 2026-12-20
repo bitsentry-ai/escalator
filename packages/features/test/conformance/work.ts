@@ -170,22 +170,19 @@ export function workConformance(
         assert.ok(fixture.store.due);
         return fixture.store.due({
           workspaceId: scope,
-          kinds: { job: ["other"], outbox: ["send", "other"] },
+          queue: "outbox",
+          kinds: ["other", "send"],
           limit: 4,
         });
       };
       assert.deepEqual(await peek(), []);
       await enqueue(fixture, scope);
-      assert.deepEqual(await peek(), [
-        { queue: "outbox", kind: "send", count: 1 },
-      ]);
+      assert.deepEqual(await peek(), [{ kind: "send", count: 1 }]);
       const first = await claim(fixture, scope);
       assert.ok(first);
       assert.deepEqual(await peek(), []);
       await fixture.expire(first);
-      assert.deepEqual(await peek(), [
-        { queue: "outbox", kind: "send", count: 1 },
-      ]);
+      assert.deepEqual(await peek(), [{ kind: "send", count: 1 }]);
       assert.ok(await claim(fixture, scope));
     },
   );

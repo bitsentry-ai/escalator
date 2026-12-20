@@ -27,8 +27,8 @@ export function postgresProbeStore(
     state: "escalator_probe_state",
     schedule: "escalator_probe_schedule",
   };
-  async function read<K extends "probe" | "result" | "state" | "schedule">(
-    kind: K,
+  async function read(
+    kind: "probe" | "result" | "state" | "schedule",
     id: string,
     lock = false,
   ) {

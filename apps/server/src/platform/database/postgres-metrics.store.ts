@@ -16,8 +16,8 @@ export function postgresMetricsStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): MetricsRecordStore {
-  async function read<K extends "monitor" | "schedule" | "observation">(
-    kind: K,
+  async function read(
+    kind: "monitor" | "schedule" | "observation",
     id: string,
     lock = false,
   ) {

@@ -18,8 +18,8 @@ export function postgresSignalStore(
   scope: WorkspaceId,
 ): SignalRecordStore {
   // Identifiers are a closed internal set; request values are always bound.
-  async function read<K extends "source" | "token" | "event">(
-    kind: K,
+  async function read(
+    kind: "source" | "token" | "event",
     predicate: "id" | "token_hash",
     value: string,
     lock = false,

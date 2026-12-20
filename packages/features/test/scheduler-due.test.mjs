@@ -45,7 +45,7 @@ function scheduler(store, jobConcurrency) {
     },
   );
 }
-test("an idle peek claims nothing and keeps every worker healthy", async () => {
+test("an idle peek claims nothing and keeps every worker healthy", async (t) => {
   const peeks = [];
   let claims = 0;
   const store = {
@@ -63,26 +63,27 @@ test("an idle peek claims nothing and keeps every worker healthy", async () => {
   };
   const work = scheduler(store, { "probe.execute": 3 });
   work.start();
+  t.after(() => work.stop());
   await until(() => peeks.length === 2);
   await until(() => work.progress().laneAgeMs.every((age) => age !== null));
   await work.stop();
   assert.equal(claims, 0);
   assert.deepEqual(
-    peeks.map((peek) => peek.kinds),
+    peeks.map((peek) => [peek.queue, peek.kinds]),
     [
-      { job: ["paging.step", "probe.execute"], outbox: [] },
-      { job: [], outbox: ["paging.send"] },
+      ["job", ["paging.step", "probe.execute"]],
+      ["outbox", ["paging.send"]],
     ],
   );
   assert.ok(peeks.every((peek) => peek.limit === 3));
   assert.equal(work.progress().laneAgeMs.length, 5);
 });
-test("a peek wakes only due lanes, up to their due count", async () => {
+test("a peek wakes only due lanes, up to their due count", async (t) => {
   const claimed = [];
   let left = 1;
   const store = {
-    async due() {
-      return [{ queue: "job", kind: "probe.execute", count: 1 }];
+    async due(input) {
+      return input.queue === "job" ? [{ kind: "probe.execute", count: 1 }] : [];
     },
     async claim(input) {
       claimed.push(input.kinds.join(","));
@@ -96,19 +97,22 @@ test("a peek wakes only due lanes, up to their due count", async () => {
   };
   const work = scheduler(store, { "probe.execute": 3 });
   work.start();
+  t.after(() => work.stop());
   await until(() => claimed.length === 2);
   await work.stop();
   assert.deepEqual(claimed, ["probe.execute", "probe.execute"]);
   assert.ok(work.progress().laneAgeMs.every((age) => age !== null));
 });
-test("a failed peek reports every queue and marks no worker healthy", async () => {
+test("a failed peek falls back to claiming and reports every queue", async (t) => {
   const errors = [];
+  const claimed = [];
   const store = {
     async due() {
       throw new Error("offline");
     },
-    async claim() {
-      throw new Error("claims must wait for a peek");
+    async claim(input) {
+      claimed.push(input.queue);
+      throw new Error("database offline");
     },
     async settle() {
       return true;
@@ -129,12 +133,14 @@ test("a failed peek reports every queue and marks no worker healthy", async () =
     },
   );
   work.start();
-  await until(() => errors.length === 2);
+  t.after(() => work.stop());
+  await until(() => errors.length === 4);
   assert.deepEqual(work.progress().laneAgeMs, [null, null]);
   await work.stop();
-  assert.deepEqual(errors.sort(), ["job", "outbox"]);
+  assert.deepEqual(claimed.sort(), ["job", "outbox"]);
+  assert.deepEqual(errors.sort(), ["job", "job", "outbox", "outbox"]);
 });
-test("stores without a peek keep one poller per worker", async () => {
+test("stores without a peek keep one poller per worker", async (t) => {
   const claimed = [];
   const store = {
     async claim(input) {
@@ -147,24 +153,23 @@ test("stores without a peek keep one poller per worker", async () => {
   };
   const work = scheduler(store);
   work.start();
+  t.after(() => work.stop());
   await until(() => claimed.length === 3);
   await work.stop();
   assert.deepEqual(claimed.sort(), ["job", "job", "outbox"]);
 });
-test("a slow job peek cannot hold back outbox delivery", async () => {
+test("a slow job peek cannot hold back outbox delivery", async (t) => {
   const sent = [];
   let releaseJob = () => {};
   const store = {
     async due(input) {
-      if (input.kinds.job.length) {
+      if (input.queue === "job") {
         await new Promise((resolve) => {
           releaseJob = resolve;
         });
         return [];
       }
-      return sent.length
-        ? []
-        : [{ queue: "outbox", kind: "paging.send", count: 1 }];
+      return sent.length ? [] : [{ kind: "paging.send", count: 1 }];
     },
     async claim(input) {
       if (input.queue !== "outbox" || sent.length) return undefined;
@@ -177,22 +182,23 @@ test("a slow job peek cannot hold back outbox delivery", async () => {
   };
   const work = scheduler(store);
   work.start();
+  t.after(() => work.stop());
   await until(() => sent.length === 1);
   releaseJob();
   await work.stop();
   assert.deepEqual(sent, ["paging.send"]);
 });
-test("a failing job peek reports only the job queue and outbox still delivers", async () => {
+test("a failing job peek reports only the job queue, falls back to claims and outbox still delivers", async (t) => {
   const errors = [];
   const sent = [];
+  let jobClaims = 0;
   const store = {
     async due(input) {
-      if (input.kinds.job.length) throw new Error("job scan failed");
-      return sent.length
-        ? []
-        : [{ queue: "outbox", kind: "paging.send", count: 1 }];
+      if (input.queue === "job") throw new Error("job scan failed");
+      return sent.length ? [] : [{ kind: "paging.send", count: 1 }];
     },
     async claim(input) {
+      if (input.queue === "job") jobClaims++;
       if (input.queue !== "outbox" || sent.length) return undefined;
       sent.push(input.kinds[0]);
       return lease(input, "paging.send");
@@ -216,9 +222,10 @@ test("a failing job peek reports only the job queue and outbox still delivers", 
     },
   );
   work.start();
+  t.after(() => work.stop());
   await until(() => sent.length === 1 && errors.length === 1);
-  await until(() => work.progress().laneAgeMs[1] !== null);
+  await until(() => work.progress().laneAgeMs.every((age) => age !== null));
   await work.stop();
   assert.deepEqual(errors, ["job"]);
-  assert.equal(work.progress().laneAgeMs[0], null);
+  assert.equal(jobClaims, 1);
 });
