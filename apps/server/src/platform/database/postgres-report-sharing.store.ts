@@ -55,9 +55,9 @@ export class PostgresReportSharingStore implements ReportSharingStore {
     if (bounded.aborted) destroy();
     try {
       bounded.throwIfAborted();
-      await client.query("BEGIN");
-      await client.query("SET LOCAL statement_timeout = '1500ms'");
-      await client.query("SET LOCAL lock_timeout = '500ms'");
+      await client.query(
+        "BEGIN; SET LOCAL statement_timeout = '1500ms'; SET LOCAL lock_timeout = '500ms'",
+      );
       const { rows } = await client.query<{ install_id: string }>(sql);
       await client.query("COMMIT");
       return rows;

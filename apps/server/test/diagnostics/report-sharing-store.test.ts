@@ -40,7 +40,7 @@ function fixture(onQuery: (sql: string) => Promise<void> | void) {
 test("a claim commits and returns the connection to the pool", async () => {
   const f = fixture(() => undefined);
   assert.equal(await f.store.claim(new AbortController().signal), installId);
-  assert.equal(f.queries[0], "BEGIN");
+  assert.match(f.queries[0], /^BEGIN; /);
   assert.equal(f.queries.at(-1), "COMMIT");
   assert.deepEqual(f.released, [false]);
 });

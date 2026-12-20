@@ -5,6 +5,7 @@ import { secretFixtureSeed } from "@escalator-test/secrets";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import { EncryptedSecretStore } from "../../src/platform/secrets/encrypted-secret.store.js";
 import { PostgresSecretReader } from "../../src/platform/secrets/postgres-secret.reader.js";
+import { batchReply } from "../support/pg-batch.js";
 test("reader authorizes paging payloads from persisted rows before releasing bytes", async () => {
   const seed = secretFixtureSeed();
   const keys = SecretKeyRing.parse({
@@ -23,25 +24,26 @@ test("reader authorizes paging payloads from persisted rows before releasing byt
   const envelope = keys.seal(identity, Buffer.from("fixture-value"));
   const pool = {
     connect: async () => ({
-      query: async (sql: string) => ({
-        rows: sql.startsWith("SELECT s.id")
-          ? [
-              {
-                id: identity.id,
-                workspace_id: identity.workspaceId,
-                envelope,
-                disabled_at: null,
-                work_id: seed.request.workId,
-                state: "running",
-                lease_token: seed.request.claimToken,
-                lease_expires_at: new Date(seed.claim.expiresAt!),
-                database_now: new Date(seed.claim.databaseNow),
-                work_kind: "paging.send",
-                work_payload: payload,
-              },
-            ]
-          : [],
-      }),
+      query: async (sql: string) =>
+        batchReply(sql, () => ({
+          rows: sql.startsWith("SELECT s.id")
+            ? [
+                {
+                  id: identity.id,
+                  workspace_id: identity.workspaceId,
+                  envelope,
+                  disabled_at: null,
+                  work_id: seed.request.workId,
+                  state: "running",
+                  lease_token: seed.request.claimToken,
+                  lease_expires_at: new Date(seed.claim.expiresAt!),
+                  database_now: new Date(seed.claim.databaseNow),
+                  work_kind: "paging.send",
+                  work_payload: payload,
+                },
+              ]
+            : [],
+        })),
       release() {},
     }),
   } as unknown as Pool;

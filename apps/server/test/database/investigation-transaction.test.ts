@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { Pool, PoolClient } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { investigationTransaction } from "../../src/platform/database/investigation-transaction.js";
+import { batchReply } from "../support/pg-batch.js";
 const scope = workspaceIdSchema.parse("org_a");
 function fixture() {
   const statements: string[] = [];
@@ -10,7 +11,7 @@ function fixture() {
   const db = {
     query: async (sql: string) => {
       statements.push(sql);
-      return { rows: [] };
+      return batchReply(sql, () => ({ rows: [] }));
     },
     release: (destroy: boolean) => released.push(destroy),
   } as unknown as PoolClient;

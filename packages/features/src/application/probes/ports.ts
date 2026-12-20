@@ -8,7 +8,7 @@ export interface ProbeTransaction extends SignalTransaction {
     /** Acquire before source/probe locks when counting and changing configured capacity. */
     lockCapacity(): Promise<void>;
     get(id: string): Promise<Probe | undefined>;
-    /** Takes the source lock first, then the probe lock. All mutable execution state requires this lock. */
+    /** Locks the probe row and requires its source to exist. All mutable execution state requires this lock. */
     lock(id: string): Promise<Probe | undefined>;
     list(page: PageRequest): Promise<Page<Probe>>;
     /** Immutable source/service/environment identity; compare-and-swap version, one probe per source. */

@@ -10,6 +10,7 @@ import {
   type DetectionTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresPagingStore } from "./postgres-paging.store.js";
 import { postgresConfigurationStore } from "./postgres-configuration.store.js";
 import { postgresSignalStore } from "./postgres-signals.store.js";
@@ -29,8 +30,6 @@ export class PostgresDetectionRepository implements DetectionRepository {
     return this.foundation.withConnection(
       scope,
       async (base, connection, guard) => {
-        await connection.query("SET LOCAL statement_timeout = '5s'");
-        await connection.query("SET LOCAL lock_timeout = '1s'");
         const configuration = configurationTransaction(
           pagingTransaction(
             base,
@@ -53,6 +52,7 @@ export class PostgresDetectionRepository implements DetectionRepository {
           ),
         );
       },
+      boundedScope,
     );
   }
 }

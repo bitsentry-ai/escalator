@@ -1,11 +1,14 @@
 import {
   memoryWorkWriter,
   memoryClaim,
+  memoryDue,
   memorySettle,
   type MemoryWork,
 } from "./memory-work.js";
 import type {
   DurableWorkStore,
+  WorkDue,
+  WorkDueQuery,
   WorkLease,
   WorkResult,
 } from "../../src/application/jobs/ports.js";
@@ -100,6 +103,11 @@ export class MemoryFoundationRepository
       this.state = draft;
       return lease;
     });
+  }
+  async due(input: WorkDueQuery): Promise<WorkDue[]> {
+    return this.serialized(async () =>
+      memoryDue(this.state.work, input, this.clock.now()),
+    );
   }
   async settle(lease: WorkLease, result: WorkResult): Promise<boolean> {
     return this.serialized(async () => {

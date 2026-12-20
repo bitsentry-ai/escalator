@@ -4,6 +4,7 @@ import {
   validateWorkIntent,
   validateWorkFence,
   validateWorkClaim,
+  validateWorkDue,
   validateWorkResult,
   validateWorkCancellation,
 } from "../../src/application/jobs/validation.js";
@@ -14,6 +15,8 @@ import type {
   WorkLease,
   WorkResult,
   DurableWorkStore,
+  WorkDue,
+  WorkDueQuery,
 } from "../../src/application/jobs/ports.js";
 import { compareCodeUnits } from "../../src/contracts/ordering.js";
 export interface MemoryWork {
@@ -104,6 +107,30 @@ export function memoryWorkWriter(
       return matches.length;
     },
   };
+}
+export function memoryDue(
+  rows: MemoryWork[],
+  input: WorkDueQuery,
+  now: Date,
+): WorkDue[] {
+  validateWorkDue(input);
+  const found: WorkDue[] = [];
+  for (const queue of ["job", "outbox"] as const)
+    for (const kind of input.kinds[queue]) {
+      const count = rows.filter(
+        (row) =>
+          row.workspaceId === input.workspaceId &&
+          row.queue === queue &&
+          row.intent.kind === kind &&
+          ((row.state === "pending" &&
+            Date.parse(row.intent.dueAt) <= now.getTime()) ||
+            (row.state === "running" &&
+              Date.parse(row.leaseExpiresAt!) <= now.getTime())),
+      ).length;
+      if (count > 0)
+        found.push({ queue, kind, count: Math.min(count, input.limit) });
+    }
+  return found;
 }
 export function memoryClaim(
   rows: MemoryWork[],

@@ -1,3 +1,4 @@
+import { beginScoped, rollbackOrDestroy } from "../database/scoped.js";
 import type { Pool } from "pg";
 import {
   SecretAccessError,
@@ -21,12 +22,13 @@ export class PostgresSecretReader implements EncryptedSecretReader {
     const relation = workRelation(request.queue);
     if (!relation) throw new SecretAccessError();
     const client = await this.pool.connect();
+    let destroy = false;
     try {
-      await client.query("BEGIN");
-      await client.query("SET LOCAL statement_timeout = '5s'");
-      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
-        request.workspaceId,
-      ]);
+      await beginScoped(client, request.workspaceId, {
+        statementTimeout: "5s",
+        compatibility: "none",
+        lockTimeout: null,
+      });
       const result = await client.query<{
         id: string;
         workspace_id: WorkspaceId;
@@ -72,10 +74,10 @@ export class PostgresSecretReader implements EncryptedSecretReader {
         claim,
       };
     } catch (error) {
-      await client.query("ROLLBACK");
+      destroy = await rollbackOrDestroy(client);
       throw error;
     } finally {
-      client.release();
+      client.release(destroy);
     }
   }
 }

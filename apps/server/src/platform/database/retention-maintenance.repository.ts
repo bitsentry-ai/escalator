@@ -16,6 +16,7 @@ import {
   type RetentionMaintenanceWork,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresSignalStore } from "./postgres-signals.store.js";
 import { postgresReplayPruneStore } from "./retention-prune.repository.js";
 type Row = {
@@ -105,14 +106,17 @@ export class PostgresRetentionMaintenanceRepository implements RetentionMaintena
     this.foundation = new PostgresFoundationRepository(pool);
   }
   read(scope: WorkspaceId) {
-    return this.foundation.withConnection(scope, async (_base, db) => {
-      await db.query("SET LOCAL statement_timeout = '5s'");
-      const result = await db.query<Row>(
-        `SELECT ${fields} FROM escalator_retention_schedule WHERE workspace_id=$1`,
-        [scope],
-      );
-      return decode(scope, result.rows[0]);
-    });
+    return this.foundation.withConnection(
+      scope,
+      async (_base, db) => {
+        const result = await db.query<Row>(
+          `SELECT ${fields} FROM escalator_retention_schedule WHERE workspace_id=$1`,
+          [scope],
+        );
+        return decode(scope, result.rows[0]);
+      },
+      boundedScope,
+    );
   }
   transaction<T>(
     scope: WorkspaceId,
@@ -120,31 +124,33 @@ export class PostgresRetentionMaintenanceRepository implements RetentionMaintena
     run: (tx: RetentionMaintenanceTransaction) => Promise<T>,
   ): Promise<T> {
     if (sourceHint !== null) opaqueIdSchema.parse(sourceHint);
-    return this.foundation.withConnection(scope, async (base, db, guard) => {
-      await db.query("SET LOCAL statement_timeout = '5s'");
-      await db.query("SET LOCAL lock_timeout = '1s'");
-      if (
-        sourceHint !== null &&
-        !(await postgresSignalStore(db, scope).getSource(sourceHint, true))
-      )
-        throw new PersistenceError("not_found");
-      const noSource = async (): Promise<never> => {
-        throw new Error("Control transaction cannot prune receipts");
-      };
-      const prune = replayPruneTransaction(
-        base,
-        sourceHint === null
-          ? { snapshot: noSource, remove: noSource }
-          : postgresReplayPruneStore(db, scope, sourceHint),
-        guard,
-      );
-      return run(
-        retentionMaintenanceTransaction(
-          prune,
-          maintenanceStore(db, scope),
+    return this.foundation.withConnection(
+      scope,
+      async (base, db, guard) => {
+        if (
+          sourceHint !== null &&
+          !(await postgresSignalStore(db, scope).getSource(sourceHint, true))
+        )
+          throw new PersistenceError("not_found");
+        const noSource = async (): Promise<never> => {
+          throw new Error("Control transaction cannot prune receipts");
+        };
+        const prune = replayPruneTransaction(
+          base,
+          sourceHint === null
+            ? { snapshot: noSource, remove: noSource }
+            : postgresReplayPruneStore(db, scope, sourceHint),
           guard,
-        ),
-      );
-    });
+        );
+        return run(
+          retentionMaintenanceTransaction(
+            prune,
+            maintenanceStore(db, scope),
+            guard,
+          ),
+        );
+      },
+      boundedScope,
+    );
   }
 }

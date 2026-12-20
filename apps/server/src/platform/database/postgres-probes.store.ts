@@ -21,19 +21,13 @@ export function postgresProbeStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): ProbeRecordStore {
-  const schemas = {
-    probe: probeSchema,
-    result: probeResultSchema,
-    state: probeStateSchema,
-    schedule: probeScheduleSchema,
-  };
   const tables = {
     probe: "escalator_probe",
     result: "escalator_probe_result",
     state: "escalator_probe_state",
     schedule: "escalator_probe_schedule",
   };
-  async function read<K extends keyof typeof schemas>(
+  async function read<K extends "probe" | "result" | "state" | "schedule">(
     kind: K,
     id: string,
     lock = false,
@@ -44,7 +38,7 @@ export function postgresProbeStore(
       [scope, id],
     );
     return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
+      ? { ...result.rows[0].data, workspaceId: scope }
       : undefined;
   }
   async function list(

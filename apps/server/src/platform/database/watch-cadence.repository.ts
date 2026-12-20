@@ -14,6 +14,7 @@ import {
 } from "@bitsentry-escalator/features/application";
 import { PostgresDeploymentRepository } from "./deployments.repository.js";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { deploymentScope } from "./scoped.js";
 import { postgresDeploymentStore } from "./postgres-deployments.store.js";
 import { postgresDeploymentBaselineStore } from "./postgres-deployment-baseline.store.js";
 import { postgresDeploymentWatchStore } from "./postgres-deployment-watch.store.js";
@@ -42,11 +43,6 @@ export class PostgresWatchCadenceRepository implements WatchCadenceRepository {
     return this.foundation.withConnection(
       scope,
       async (base, connection, guard) => {
-        await connection.query("SET LOCAL statement_timeout = '5s'");
-        await connection.query("SET LOCAL lock_timeout = '1s'");
-        await connection.query(
-          "SELECT set_config('app.deployment_token_hash','',true)",
-        );
         const paging = pagingTransaction(
           base,
           postgresPagingStore(connection, scope, this.repositoryConnections),
@@ -88,6 +84,7 @@ export class PostgresWatchCadenceRepository implements WatchCadenceRepository {
           ),
         );
       },
+      deploymentScope,
     );
   }
 }

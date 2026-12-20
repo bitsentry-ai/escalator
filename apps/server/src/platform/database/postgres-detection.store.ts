@@ -21,19 +21,16 @@ export function postgresDetectionStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): DetectionRecordStore {
-  const schemas = {
-    binding: serviceEnvironmentSchema,
-    group: alertGroupSchema,
-    alert: alertStateSchema,
-    processed: processedSignalSchema,
-  };
-  async function read<K extends keyof typeof schemas>(kind: K, id: string) {
+  async function read<K extends "binding" | "group" | "alert" | "processed">(
+    kind: K,
+    id: string,
+  ) {
     const result = await connection.query<{ data: Record<string, unknown> }>(
       `SELECT data FROM escalator_detection_${kind} WHERE workspace_id=$1 AND id=$2`,
       [scope, id],
     );
     return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
+      ? { ...result.rows[0].data, workspaceId: scope }
       : undefined;
   }
   async function list(

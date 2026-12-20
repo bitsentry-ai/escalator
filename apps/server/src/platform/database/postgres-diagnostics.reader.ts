@@ -1,3 +1,4 @@
+import { beginScoped } from "./scoped.js";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 import {
   deliveryFailureSchema,
@@ -285,12 +286,12 @@ export class PostgresDiagnosticsReader implements DiagnosticsReader {
     isReleased: () => boolean,
   ): Promise<unknown> {
     try {
-      await client.query("BEGIN READ ONLY");
-      await client.query("SET LOCAL statement_timeout = '1500ms'");
-      await client.query("SET LOCAL lock_timeout = '500ms'");
-      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
-        scope,
-      ]);
+      await beginScoped(client, scope, {
+        readOnly: true,
+        statementTimeout: "1500ms",
+        lockTimeout: "500ms",
+        compatibility: "none",
+      });
       const query: Query = async (sql) =>
         (await client.query(sql, [scope])).rows;
       const value = await read(query);

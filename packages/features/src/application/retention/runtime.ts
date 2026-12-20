@@ -80,7 +80,8 @@ export class RetentionCoordinator {
         await this.tick();
         return "idle";
       },
-      { intervalMs: 5000, batchSize: 1, onError },
+      // Schedule repair waits an hour, so verifying it every minute loses nothing.
+      { intervalMs: 60_000, batchSize: 1, onError },
     );
   }
   async tick(): Promise<void> {

@@ -1,4 +1,4 @@
-import { metricRequest } from "./request.js";
+import { monitorRequest } from "../probes/request.js";
 import {
   createMetricSchema,
   updateMetricSchema,
@@ -9,6 +9,7 @@ import {
 } from "@bitsentry-escalator/features/contracts";
 import { authenticated } from "../../platform/trpc/authenticated.js";
 import { t } from "../../platform/trpc/context.js";
+const metricRequest = monitorRequest("Metric");
 export const metricsRouter = t.router({
   list: authenticated
     .input(metricPageSchema)

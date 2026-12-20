@@ -6,6 +6,7 @@ import {
   type RuleCatalogReadTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
 import { postgresRuleCatalogReadStore } from "./postgres-rule-catalog-read.store.js";
 export class PostgresRuleCatalogReadRepository implements RuleCatalogReadRepository {
@@ -18,8 +19,6 @@ export class PostgresRuleCatalogReadRepository implements RuleCatalogReadReposit
       new PostgresFoundationRepository(bounded).withConnection(
         scope,
         async (base, db, guard) => {
-          await db.query("SET LOCAL statement_timeout = '5s'");
-          await db.query("SET LOCAL lock_timeout = '1s'");
           return work(
             withRuleCatalogRead(
               base,
@@ -28,6 +27,7 @@ export class PostgresRuleCatalogReadRepository implements RuleCatalogReadReposit
             ),
           );
         },
+        boundedScope,
       ),
     );
   }

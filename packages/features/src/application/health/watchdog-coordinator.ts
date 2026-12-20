@@ -21,7 +21,12 @@ export class WatchdogCoordinator {
         await enqueueWatchdog(repository, scope, snapshot);
         return "idle";
       },
-      { intervalMs: 5000, batchSize: 1, onError },
+      // Seed each interval bucket at least four times without a write every five seconds.
+      {
+        intervalMs: Math.min(60_000, snapshot.intervalSeconds * 250),
+        batchSize: 1,
+        onError,
+      },
     );
   }
   start() {

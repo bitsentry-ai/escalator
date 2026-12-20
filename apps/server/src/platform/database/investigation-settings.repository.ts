@@ -7,6 +7,7 @@ import {
   type InvestigationSettingsTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresInvestigationSettingsStore } from "./postgres-investigation-settings.store.js";
 export class PostgresInvestigationSettingsRepository implements InvestigationSettingsRepository {
   private readonly foundation: PostgresFoundationRepository;
@@ -20,20 +21,22 @@ export class PostgresInvestigationSettingsRepository implements InvestigationSet
     scope: WorkspaceId,
     work: (tx: InvestigationSettingsTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.foundation.withConnection(scope, async (base, db, guard) => {
-      await db.query("SET LOCAL statement_timeout = '5s'");
-      await db.query("SET LOCAL lock_timeout = '1s'");
-      return work(
-        investigationSettingsTransaction(
-          base,
-          postgresInvestigationSettingsStore(
-            db,
-            scope,
-            this.repositoryConnections,
+    return this.foundation.withConnection(
+      scope,
+      async (base, db, guard) => {
+        return work(
+          investigationSettingsTransaction(
+            base,
+            postgresInvestigationSettingsStore(
+              db,
+              scope,
+              this.repositoryConnections,
+            ),
+            guard,
           ),
-          guard,
-        ),
-      );
-    });
+        );
+      },
+      boundedScope,
+    );
   }
 }

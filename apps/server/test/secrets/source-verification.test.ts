@@ -8,6 +8,7 @@ import {
 } from "@bitsentry-escalator/features/application";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import { PostgresSourceVerificationSecrets } from "../../src/platform/secrets/source-verification.store.js";
+import { batchReply } from "../support/pg-batch.js";
 function fixture() {
   const workspaceId = workspaceIdSchema.parse("workspace");
   const use: SourceVerificationUse = {
@@ -68,6 +69,8 @@ function fixture() {
     connect: async () => ({
       query: async (sql: string, values: unknown[] = []) => {
         calls.push({ sql, values });
+        if (sql.startsWith("BEGIN"))
+          return batchReply(sql, () => ({ rows: [] }));
         if (sql.startsWith("SELECT s.data"))
           return { rows: missing ? [] : [row] };
         if (sql === "SELECT clock_timestamp() AS now")

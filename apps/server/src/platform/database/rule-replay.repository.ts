@@ -15,6 +15,7 @@ import {
   type RuleReplayCaptureTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresRuleReplayStore } from "./postgres-rule-replay.store.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
 export class PostgresRuleReplayRepository
@@ -34,8 +35,6 @@ export class PostgresRuleReplayRepository
       new PostgresFoundationRepository(bounded).withConnection(
         scope,
         async (base, db, guard) => {
-          await db.query("SET LOCAL statement_timeout = '5s'");
-          await db.query("SET LOCAL lock_timeout = '1s'");
           return work(
             withRuleBacktests(
               withRuleReplayCapture(
@@ -48,6 +47,7 @@ export class PostgresRuleReplayRepository
             ),
           );
         },
+        boundedScope,
       ),
     );
   }

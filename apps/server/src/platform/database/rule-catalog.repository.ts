@@ -6,6 +6,7 @@ import {
   type RuleCatalogTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
 import { postgresRulePolicyStore } from "./postgres-rule-policy.store.js";
 import { postgresRuleCatalogStore } from "./postgres-rule-catalog.store.js";
@@ -20,8 +21,6 @@ export class PostgresRuleCatalogRepository implements RuleCatalogRepository {
       new PostgresFoundationRepository(bounded).withConnection(
         scope,
         async (base, db, guard) => {
-          await db.query("SET LOCAL statement_timeout = '5s'");
-          await db.query("SET LOCAL lock_timeout = '1s'");
           const authorized = {
             ...base,
             responders: {
@@ -50,6 +49,7 @@ export class PostgresRuleCatalogRepository implements RuleCatalogRepository {
             ),
           );
         },
+        boundedScope,
       ),
     );
   }

@@ -17,13 +17,7 @@ export function postgresHeartbeatStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): HeartbeatRecordStore {
-  const schemas = {
-    probe: heartbeatSchema,
-    state: heartbeatStateSchema,
-    receipt: heartbeatReceiptSchema,
-    grant: heartbeatGrantSchema,
-  };
-  async function read<K extends keyof typeof schemas>(
+  async function read<K extends "probe" | "state" | "receipt" | "grant">(
     kind: K,
     key: "id" | "probe_id" | "token_hash",
     value: string,
@@ -34,7 +28,7 @@ export function postgresHeartbeatStore(
       [scope, value],
     );
     return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
+      ? { ...result.rows[0].data, workspaceId: scope }
       : undefined;
   }
   return {

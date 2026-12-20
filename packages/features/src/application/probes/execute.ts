@@ -33,7 +33,9 @@ async function writeSchedule(
   dueAt: string,
   cancelPrevious: boolean,
 ): Promise<void> {
-  const previous = await tx.probes.schedule(probe.id);
+  const previous = cancelPrevious
+    ? await tx.probes.schedule(probe.id)
+    : undefined;
   const jobId = probe.enabled
     ? probeJobId(tx.workspaceId, probe.id, probe.version, dueAt)
     : null;
@@ -64,6 +66,7 @@ type Ready = {
   probe: Probe;
   source: SignalSource;
   dueAt: string;
+  now: string;
   available: boolean;
 };
 /** A run commits its observation and successor before lease settlement; retries see that receipt. */
@@ -112,8 +115,8 @@ export class ProbeExecutionJobs {
       : [];
     if (JSON.stringify(payload.secretIds) !== JSON.stringify(expected))
       throw new Error("Probe secret binding differs");
-    const remaining =
-      Date.parse(payload.dueAt) - Date.parse(await tx.currentTime());
+    const now = await tx.currentTime();
+    const remaining = Date.parse(payload.dueAt) - Date.parse(now);
     if (remaining > 0)
       return {
         result: { state: "wait", delayMs: Math.min(3600000, remaining) },
@@ -131,6 +134,7 @@ export class ProbeExecutionJobs {
       probe,
       source,
       dueAt: payload.dueAt,
+      now,
       available: source.enabled && Boolean(service?.enabled),
     };
   }
@@ -203,7 +207,7 @@ export class ProbeExecutionJobs {
       }
       const next = nextProbeDueAt(
         current.dueAt,
-        await tx.currentTime(),
+        current.now,
         current.probe.intervalSeconds,
       );
       // The current claimed job must remain live until its receipt is committed and the runner settles it.

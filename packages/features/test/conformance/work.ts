@@ -164,6 +164,32 @@ export function workConformance(
     },
   );
   scenario(
+    "due peek reports claimable kinds without claiming them",
+    async (fixture, scope) => {
+      const peek = () => {
+        assert.ok(fixture.store.due);
+        return fixture.store.due({
+          workspaceId: scope,
+          kinds: { job: ["other"], outbox: ["send", "other"] },
+          limit: 4,
+        });
+      };
+      assert.deepEqual(await peek(), []);
+      await enqueue(fixture, scope);
+      assert.deepEqual(await peek(), [
+        { queue: "outbox", kind: "send", count: 1 },
+      ]);
+      const first = await claim(fixture, scope);
+      assert.ok(first);
+      assert.deepEqual(await peek(), []);
+      await fixture.expire(first);
+      assert.deepEqual(await peek(), [
+        { queue: "outbox", kind: "send", count: 1 },
+      ]);
+      assert.ok(await claim(fixture, scope));
+    },
+  );
+  scenario(
     "expired lease cannot complete even before another claimant exists",
     async (fixture, scope) => {
       await enqueue(fixture, scope);

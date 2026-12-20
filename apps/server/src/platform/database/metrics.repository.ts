@@ -7,6 +7,7 @@ import {
   type MetricsTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresSignalStore } from "./postgres-signals.store.js";
 import { postgresMetricsStore } from "./postgres-metrics.store.js";
 export class PostgresMetricsRepository implements MetricsRepository {
@@ -21,8 +22,6 @@ export class PostgresMetricsRepository implements MetricsRepository {
     return this.foundation.withConnection(
       scope,
       async (base, connection, guard) => {
-        await connection.query("SET LOCAL statement_timeout = '5s'");
-        await connection.query("SET LOCAL lock_timeout = '1s'");
         return work(
           metricsTransaction(
             signalTransaction(
@@ -35,6 +34,7 @@ export class PostgresMetricsRepository implements MetricsRepository {
           ),
         );
       },
+      boundedScope,
     );
   }
 }

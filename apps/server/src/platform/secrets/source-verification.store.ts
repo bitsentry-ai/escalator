@@ -1,3 +1,4 @@
+import { beginScoped, rollbackOrDestroy } from "../database/scoped.js";
 import type { Pool } from "pg";
 import {
   SecretAccessError,
@@ -17,13 +18,12 @@ export class PostgresSourceVerificationSecrets implements SourceVerificationSecr
   private async load(use: SourceVerificationUse): Promise<Buffer> {
     use.signal.throwIfAborted();
     const connection = await this.pool.connect();
+    let destroy = false;
     try {
-      await connection.query("BEGIN");
-      await connection.query("SET LOCAL statement_timeout = '5s'");
-      await connection.query("SET LOCAL lock_timeout = '1s'");
-      await connection.query("SELECT set_config('app.workspace_id',$1,true)", [
-        use.workspaceId,
-      ]);
+      await beginScoped(connection, use.workspaceId, {
+        statementTimeout: "5s",
+        compatibility: "none",
+      });
       const result = await connection.query<{
         source: Record<string, unknown>;
         grant: Record<string, unknown>;
@@ -74,10 +74,10 @@ export class PostgresSourceVerificationSecrets implements SourceVerificationSecr
         row.envelope,
       );
     } catch (error) {
-      await connection.query("ROLLBACK");
+      destroy = await rollbackOrDestroy(connection);
       throw error;
     } finally {
-      connection.release();
+      connection.release(destroy);
     }
   }
   async withSecret<T>(

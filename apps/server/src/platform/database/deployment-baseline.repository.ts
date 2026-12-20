@@ -7,6 +7,7 @@ import {
   type BaselineTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { deploymentScope } from "./scoped.js";
 import { PostgresDeploymentRepository } from "./deployments.repository.js";
 import { postgresDeploymentStore } from "./postgres-deployments.store.js";
 import { postgresDeploymentBaselineStore } from "./postgres-deployment-baseline.store.js";
@@ -31,11 +32,6 @@ export class PostgresDeploymentBaselineRepository implements DeploymentRepositor
     return this.foundation.withConnection(
       scope,
       async (base, connection, guard) => {
-        await connection.query("SET LOCAL statement_timeout = '5s'");
-        await connection.query("SET LOCAL lock_timeout = '1s'");
-        await connection.query(
-          "SELECT set_config('app.deployment_token_hash','',true)",
-        );
         return run(
           withDeploymentBaseline(
             deploymentTransaction(
@@ -48,6 +44,7 @@ export class PostgresDeploymentBaselineRepository implements DeploymentRepositor
           ),
         );
       },
+      deploymentScope,
     );
   }
 }

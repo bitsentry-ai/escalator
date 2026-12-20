@@ -111,11 +111,10 @@ export function metricsTransaction(
       get: (id) => guard.operation(() => store.get(opaqueIdSchema.parse(id))),
       lock: (id) =>
         guard.operation(async () => {
-          const hint = await store.get(opaqueIdSchema.parse(id));
-          if (!hint) return undefined;
-          required(await base.sources.get(hint.sourceId));
-          const value = await store.get(id, true);
-          if (value) locked.set(id, value);
+          const value = await store.get(opaqueIdSchema.parse(id), true);
+          if (!value) return undefined;
+          required(await base.sources.get(value.sourceId));
+          locked.set(id, value);
           return value;
         }),
       list: (input) =>

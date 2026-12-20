@@ -26,6 +26,7 @@ import {
   type WatchCadenceTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { deploymentScope } from "./scoped.js";
 import { PostgresDeploymentRepository } from "./deployments.repository.js";
 import { postgresPagingStore } from "./postgres-paging.store.js";
 import { postgresConfigurationStore } from "./postgres-configuration.store.js";
@@ -67,91 +68,97 @@ export class PostgresDeploymentWatchRuntimeRepository
     scope: WorkspaceId,
     run: (tx: Transaction) => Promise<T>,
   ): Promise<T> {
-    return this.foundation.withConnection(scope, async (base, db, guard) => {
-      await db.query("SET LOCAL statement_timeout = '5s'");
-      await db.query("SET LOCAL lock_timeout = '1s'");
-      await db.query("SELECT set_config('app.deployment_token_hash','',true)");
-      const paging = pagingTransaction(
-        base,
-        postgresPagingStore(db, scope, this.repositoryConnections),
-        guard,
-      );
-      const configuration = configurationTransaction(
-        paging,
-        postgresConfigurationStore(db, scope),
-        guard,
-      );
-      const signals = signalTransaction(
-        base,
-        postgresSignalStore(db, scope),
-        guard,
-      );
-      const detection = detectionTransaction(
-        { ...configuration, ...signals },
-        postgresDetectionStore(db, scope),
-        guard,
-      );
-      const coverage = coverageTransaction(
-        deploymentTransaction(
+    return this.foundation.withConnection(
+      scope,
+      async (base, db, guard) => {
+        const paging = pagingTransaction(
+          base,
+          postgresPagingStore(db, scope, this.repositoryConnections),
+          guard,
+        );
+        const configuration = configurationTransaction(
           paging,
-          postgresDeploymentStore(db, scope),
+          postgresConfigurationStore(db, scope),
           guard,
-        ),
-        postgresCoverageStore(db, scope),
-        guard,
-      );
-      const watch = withDeploymentWatches(
-        withDeploymentBaseline(
-          { ...paging, ...coverage },
-          postgresDeploymentBaselineStore(db, scope),
+        );
+        const signals = signalTransaction(
+          base,
+          postgresSignalStore(db, scope),
           guard,
-        ),
-        postgresDeploymentWatchStore(db, scope, this.repositoryConnections),
-        guard,
-      );
-      // Baseline source locks precede timeout enqueue. Finish pins precede watch intents.
-      const durable = withDeploymentTimeout(
-        withDeploymentWatchJobs(watch, guard),
-        guard,
-      );
-      const probes = probeTransaction(
-        signals,
-        postgresProbeStore(db, scope),
-        guard,
-      );
-      const cadence = withWatchCadence(
-        durable,
-        probes,
-        postgresWatchCadenceStore(db, scope),
-        guard,
-      );
-      return run({
-        ...cadence,
-        // Never spread signal/detection tokens over the deployment token port.
-        watchIncidents: watchIncidentCorrelation(detection, guard),
-        watchEvidence: {
-          read: (entry, record, baseline) =>
-            guard.operation(async () => {
-              const projection = await readPostgresWatchEvidence(
-                db,
-                scope,
-                entry,
-                record,
-                baseline,
-              );
-              const overlaps = await readPostgresWatchOverlaps(
-                db,
-                scope,
-                record,
-                projection.capturedAt,
-              );
-              return {
-                ...evaluateWatchProjection(entry, record, baseline, projection),
-                ...overlaps,
-              };
-            }),
-        },
-      });
-    });
+        );
+        const detection = detectionTransaction(
+          { ...configuration, ...signals },
+          postgresDetectionStore(db, scope),
+          guard,
+        );
+        const coverage = coverageTransaction(
+          deploymentTransaction(
+            paging,
+            postgresDeploymentStore(db, scope),
+            guard,
+          ),
+          postgresCoverageStore(db, scope),
+          guard,
+        );
+        const watch = withDeploymentWatches(
+          withDeploymentBaseline(
+            { ...paging, ...coverage },
+            postgresDeploymentBaselineStore(db, scope),
+            guard,
+          ),
+          postgresDeploymentWatchStore(db, scope, this.repositoryConnections),
+          guard,
+        );
+        // Baseline source locks precede timeout enqueue. Finish pins precede watch intents.
+        const durable = withDeploymentTimeout(
+          withDeploymentWatchJobs(watch, guard),
+          guard,
+        );
+        const probes = probeTransaction(
+          signals,
+          postgresProbeStore(db, scope),
+          guard,
+        );
+        const cadence = withWatchCadence(
+          durable,
+          probes,
+          postgresWatchCadenceStore(db, scope),
+          guard,
+        );
+        return run({
+          ...cadence,
+          // Never spread signal/detection tokens over the deployment token port.
+          watchIncidents: watchIncidentCorrelation(detection, guard),
+          watchEvidence: {
+            read: (entry, record, baseline) =>
+              guard.operation(async () => {
+                const projection = await readPostgresWatchEvidence(
+                  db,
+                  scope,
+                  entry,
+                  record,
+                  baseline,
+                );
+                const overlaps = await readPostgresWatchOverlaps(
+                  db,
+                  scope,
+                  record,
+                  projection.capturedAt,
+                );
+                return {
+                  ...evaluateWatchProjection(
+                    entry,
+                    record,
+                    baseline,
+                    projection,
+                  ),
+                  ...overlaps,
+                };
+              }),
+          },
+        });
+      },
+      deploymentScope,
+    );
   }
 }

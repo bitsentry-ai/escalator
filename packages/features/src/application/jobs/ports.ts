@@ -55,4 +55,16 @@ export interface DurableWorkStore {
   }): Promise<WorkLease | undefined>;
   /** Matching token AND unexpired lease are required, even without a newer claim. */
   settle(lease: WorkLease, result: WorkResult): Promise<boolean>;
+  /** Read-only hint of claimable work per registered kind, each count capped at `limit`. */
+  due?(input: WorkDueQuery): Promise<readonly WorkDue[]>;
+}
+export interface WorkDueQuery {
+  workspaceId: WorkspaceId;
+  kinds: Readonly<Record<WorkQueue, readonly string[]>>;
+  limit: number;
+}
+export interface WorkDue {
+  queue: WorkQueue;
+  kind: string;
+  count: number;
 }

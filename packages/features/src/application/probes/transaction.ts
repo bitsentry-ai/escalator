@@ -64,11 +64,10 @@ export function probeTransaction(
   };
   async function lock(id: string) {
     opaqueIdSchema.parse(id);
-    const hint = await store.get(id);
-    if (!hint) return undefined;
-    required(await base.sources.get(hint.sourceId));
     const value = await store.get(id, true);
-    if (value) locked.set(id, value);
+    if (!value) return undefined;
+    required(await base.sources.get(value.sourceId));
+    locked.set(id, value);
     return value;
   }
   return {

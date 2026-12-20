@@ -11,6 +11,7 @@ import {
   type RuleLiveTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresPagingStore } from "./postgres-paging.store.js";
 import { postgresConfigurationStore } from "./postgres-configuration.store.js";
 import { postgresSignalStore } from "./postgres-signals.store.js";
@@ -37,8 +38,6 @@ export class PostgresRuleLiveRepository implements RuleLiveRepository {
       new PostgresFoundationRepository(bounded).withConnection(
         scope,
         async (base, db, guard) => {
-          await db.query("SET LOCAL statement_timeout = '5s'");
-          await db.query("SET LOCAL lock_timeout = '1s'");
           const configuration = configurationTransaction(
             pagingTransaction(
               base,
@@ -66,6 +65,7 @@ export class PostgresRuleLiveRepository implements RuleLiveRepository {
             ),
           );
         },
+        boundedScope,
       ),
     );
   }

@@ -18,6 +18,7 @@ import {
   type PruneWorkRecord,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { postgresSignalStore } from "./postgres-signals.store.js";
 type Row = {
   kind: "signal" | "probe" | "metric";
@@ -279,18 +280,20 @@ export class PostgresReplayPruneRepository implements ReplayPruneRepository {
     work: (tx: ReplayPruneTransaction) => Promise<T>,
   ): Promise<T> {
     opaqueIdSchema.parse(sourceId);
-    return this.foundation.withConnection(scope, async (base, db, guard) => {
-      await db.query("SET LOCAL statement_timeout = '5s'");
-      await db.query("SET LOCAL lock_timeout = '1s'");
-      if (!(await postgresSignalStore(db, scope).getSource(sourceId, true)))
-        throw new PersistenceError("not_found");
-      return work(
-        replayPruneTransaction(
-          base,
-          postgresReplayPruneStore(db, scope, sourceId),
-          guard,
-        ),
-      );
-    });
+    return this.foundation.withConnection(
+      scope,
+      async (base, db, guard) => {
+        if (!(await postgresSignalStore(db, scope).getSource(sourceId, true)))
+          throw new PersistenceError("not_found");
+        return work(
+          replayPruneTransaction(
+            base,
+            postgresReplayPruneStore(db, scope, sourceId),
+            guard,
+          ),
+        );
+      },
+      boundedScope,
+    );
   }
 }

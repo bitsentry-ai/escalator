@@ -16,12 +16,7 @@ export function postgresMetricsStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): MetricsRecordStore {
-  const schemas = {
-    monitor: metricMonitorSchema,
-    schedule: metricScheduleSchema,
-    observation: metricObservationSchema,
-  };
-  async function read<K extends keyof typeof schemas>(
+  async function read<K extends "monitor" | "schedule" | "observation">(
     kind: K,
     id: string,
     lock = false,
@@ -32,7 +27,7 @@ export function postgresMetricsStore(
       [scope, id],
     );
     return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
+      ? { ...result.rows[0].data, workspaceId: scope }
       : undefined;
   }
   return {

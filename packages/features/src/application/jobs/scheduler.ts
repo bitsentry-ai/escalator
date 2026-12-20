@@ -6,7 +6,7 @@ import {
   type RunnerOptions,
   type WorkHandler,
 } from "./runner.js";
-import { WorkPoller, type PollerOptions } from "./poller.js";
+import { WorkDrain, WorkPoller, type PollerOptions } from "./poller.js";
 import { expectDefined } from "../../contracts/expect-defined.js";
 export type WorkHandlers = Readonly<
   Record<WorkQueue, ReadonlyMap<string, WorkHandler>>
@@ -14,6 +14,8 @@ export type WorkHandlers = Readonly<
 /** Host owns identity, database and lifetime; both queues use the same durable protocol. */
 export class DurableWorkScheduler {
   private readonly loops: WorkPoller[];
+  private drains: WorkDrain[] = [];
+  private running = false;
   private readonly health: SchedulerProgress;
   private stopping: Promise<void> | undefined;
   constructor(
@@ -63,10 +65,15 @@ export class DurableWorkScheduler {
       throw new Error(
         `Job concurrency exceeds the scheduler limit: ${[...parallel].map(([kind, count]) => `${kind} ${count}`).join(" + ")} + ${workers - [...parallel.values()].reduce((sum, count) => sum + count, 0)} other job lanes need ${workers} workers, above 64; lower the probe or metric concurrency setting`,
       );
-    const groups: { queue: WorkQueue; handlers: WorkHandlers }[] = [
+    const groups: {
+      queue: WorkQueue;
+      lane: number;
+      handlers: WorkHandlers;
+    }[] = [
       ...lanes.flatMap((lane, index) =>
         Array.from({ length: counts[index] }, () => ({
           queue: "job" as const,
+          lane: index,
           handlers: {
             // Lanes were checked above to partition the registered handlers.
             job: new Map(
@@ -81,33 +88,101 @@ export class DurableWorkScheduler {
       ),
       {
         queue: "outbox",
+        lane: lanes.length,
         handlers: { job: new Map(), outbox: handlers.outbox },
       },
     ];
     this.health = new SchedulerProgress(groups.length);
-    this.loops = groups.map((group, index) => {
+    const workerSlots = groups.map((group, index) => {
       const runner = new DurableWorkRunner(
         store,
         group.handlers,
         runnerOptions,
       );
-      return new WorkPoller(
-        async () => {
-          const result = await runner.runOne(workspaceId, group.queue);
-          if (group.handlers[group.queue].size > 0)
-            this.health.record(index, result);
-          return result;
-        },
-        {
-          ...pollerOptions,
-          onError: (error) => pollerOptions.onError(group.queue, error),
-        },
-      );
+      const monitored = group.handlers[group.queue].size > 0;
+      const runOne = async () => {
+        const result = await runner.runOne(workspaceId, group.queue);
+        if (monitored) this.health.record(index, result);
+        return result;
+      };
+      const onError = (error: unknown) =>
+        pollerOptions.onError(group.queue, error);
+      return { ...group, index, monitored, runOne, onError };
     });
+    if (!store.due) {
+      this.loops = workerSlots.map(
+        (worker) =>
+          new WorkPoller(worker.runOne, {
+            ...pollerOptions,
+            onError: worker.onError,
+          }),
+      );
+      return;
+    }
+    const due = store.due.bind(store);
+    const drains = workerSlots.map(
+      (worker) =>
+        new WorkDrain(worker.runOne, pollerOptions.batchSize, worker.onError),
+    );
+    this.drains = drains;
+    const queueKinds = {
+      job: [...handlers.job.keys()],
+      outbox: [...handlers.outbox.keys()],
+    };
+    const queues = (["job", "outbox"] as const).filter(
+      (queue) => queueKinds[queue].length > 0,
+    );
+    const laneOf = new Map(
+      lanes.flatMap((lane, index) => lane.map((kind) => [kind, index])),
+    );
+    const limit = Math.max(1, ...counts);
+    // One read-only peek per interval replaces a claim transaction per idle worker.
+    this.loops = queues.length
+      ? [
+          new WorkPoller(
+            async () => {
+              const found = await due({
+                workspaceId,
+                kinds: queueKinds,
+                limit,
+              });
+              if (!this.running) return "idle";
+              const wanted = new Map<number, number>();
+              for (const entry of found) {
+                const lane =
+                  entry.queue === "outbox"
+                    ? lanes.length
+                    : laneOf.get(entry.kind);
+                if (lane !== undefined)
+                  wanted.set(lane, (wanted.get(lane) ?? 0) + entry.count);
+              }
+              for (const worker of workerSlots) {
+                const drain = drains[worker.index];
+                if (drain.busy) continue;
+                const count = wanted.get(worker.lane) ?? 0;
+                if (count > 0) {
+                  wanted.set(worker.lane, count - 1);
+                  drain.wake();
+                } else if (worker.monitored)
+                  this.health.record(worker.index, "idle");
+              }
+              return "idle";
+            },
+            {
+              ...pollerOptions,
+              onError: (error) => {
+                for (const queue of queues) pollerOptions.onError(queue, error);
+              },
+            },
+          ),
+        ]
+      : [];
   }
   start(): void {
     if (this.stopping) throw new Error("Work scheduler is stopping");
     if (!this.health.snapshot().running) this.health.start();
+    this.running = true;
+    for (const drain of this.drains) drain.start();
     for (const loop of this.loops) loop.start();
   }
   progress(): ReturnType<SchedulerProgress["snapshot"]> {
@@ -115,8 +190,12 @@ export class DurableWorkScheduler {
   }
   stop(): Promise<void> {
     this.health.stop();
+    this.running = false;
     if (!this.stopping)
-      this.stopping = Promise.all(this.loops.map((loop) => loop.stop()))
+      this.stopping = Promise.all([
+        ...this.loops.map((loop) => loop.stop()),
+        ...this.drains.map((drain) => drain.stop()),
+      ])
         .then(() => undefined)
         .finally(() => {
           this.stopping = undefined;

@@ -15,6 +15,7 @@ import { postgresRuleReplayStore } from "./postgres-rule-replay.store.js";
 import { postgresRuleReplayCaptureStore } from "./postgres-rule-replay-capture.store.js";
 import { postgresRuleBacktestStore } from "./postgres-rule-backtest.store.js";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
 export class PostgresRuleProposalRepository implements RuleProposalRepository {
   constructor(private readonly pool: Pool) {}
@@ -36,8 +37,6 @@ export class PostgresRuleProposalRepository implements RuleProposalRepository {
         new PostgresFoundationRepository(bounded).withConnection(
           scope,
           async (base, db, guard) => {
-            await db.query("SET LOCAL statement_timeout = '5s'");
-            await db.query("SET LOCAL lock_timeout = '1s'");
             const proposal = postgresRuleProposalStore(
               db,
               scope,
@@ -73,6 +72,7 @@ export class PostgresRuleProposalRepository implements RuleProposalRepository {
             await evaluation.assertLive();
             return result;
           },
+          boundedScope,
         ),
       10000,
       () => performance.now(),

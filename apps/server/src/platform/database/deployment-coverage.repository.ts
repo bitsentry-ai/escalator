@@ -7,6 +7,7 @@ import {
   type CoverageTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { deploymentScope } from "./scoped.js";
 import { PostgresDeploymentRepository } from "./deployments.repository.js";
 import { postgresDeploymentStore } from "./postgres-deployments.store.js";
 import { postgresCoverageStore } from "./postgres-deployment-coverage.store.js";
@@ -27,11 +28,6 @@ export class PostgresCoverageRepository implements CoverageRepository {
     return this.foundation.withConnection(
       scope,
       async (base, connection, guard) => {
-        await connection.query("SET LOCAL statement_timeout = '5s'");
-        await connection.query("SET LOCAL lock_timeout = '1s'");
-        await connection.query(
-          "SELECT set_config('app.deployment_token_hash','',true)",
-        );
         return run(
           coverageTransaction(
             deploymentTransaction(
@@ -44,6 +40,7 @@ export class PostgresCoverageRepository implements CoverageRepository {
           ),
         );
       },
+      deploymentScope,
     );
   }
 }

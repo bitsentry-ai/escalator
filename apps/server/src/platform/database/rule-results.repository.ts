@@ -6,6 +6,7 @@ import {
   type RuleResultsTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
 import { postgresRuleResultsStore } from "./postgres-rule-results.store.js";
 export class PostgresRuleResultsRepository implements RuleResultsRepository {
@@ -18,12 +19,11 @@ export class PostgresRuleResultsRepository implements RuleResultsRepository {
       new PostgresFoundationRepository(bounded).withConnection(
         scope,
         async (base, db, guard) => {
-          await db.query("SET LOCAL statement_timeout = '5s'");
-          await db.query("SET LOCAL lock_timeout = '1s'");
           return work(
             withRuleResults(base, postgresRuleResultsStore(db, scope), guard),
           );
         },
+        boundedScope,
       ),
     );
   }

@@ -17,13 +17,8 @@ export function postgresSignalStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): SignalRecordStore {
-  const schemas = {
-    source: signalSourceSchema,
-    token: signalTokenSchema,
-    event: signalEventSchema,
-  };
   // Identifiers are a closed internal set; request values are always bound.
-  async function read<K extends keyof typeof schemas>(
+  async function read<K extends "source" | "token" | "event">(
     kind: K,
     predicate: "id" | "token_hash",
     value: string,
@@ -34,7 +29,7 @@ export function postgresSignalStore(
       [scope, value],
     );
     return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
+      ? { ...result.rows[0].data, workspaceId: scope }
       : undefined;
   }
   return {
