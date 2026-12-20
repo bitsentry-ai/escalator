@@ -182,3 +182,43 @@ test("a slow job peek cannot hold back outbox delivery", async () => {
   await work.stop();
   assert.deepEqual(sent, ["paging.send"]);
 });
+test("a failing job peek reports only the job queue and outbox still delivers", async () => {
+  const errors = [];
+  const sent = [];
+  const store = {
+    async due(input) {
+      if (input.kinds.job.length) throw new Error("job scan failed");
+      return sent.length
+        ? []
+        : [{ queue: "outbox", kind: "paging.send", count: 1 }];
+    },
+    async claim(input) {
+      if (input.queue !== "outbox" || sent.length) return undefined;
+      sent.push(input.kinds[0]);
+      return lease(input, "paging.send");
+    },
+    async settle() {
+      return true;
+    },
+  };
+  const work = new DurableWorkScheduler(
+    store,
+    "org_fixture",
+    {
+      job: new Map([["paging.step", async () => ({ state: "completed" })]]),
+      outbox: new Map([["paging.send", async () => ({ state: "completed" })]]),
+    },
+    options,
+    {
+      intervalMs: 60_000,
+      batchSize: 5,
+      onError: (queue) => errors.push(queue),
+    },
+  );
+  work.start();
+  await until(() => sent.length === 1 && errors.length === 1);
+  await until(() => work.progress().laneAgeMs[1] !== null);
+  await work.stop();
+  assert.deepEqual(errors, ["job"]);
+  assert.equal(work.progress().laneAgeMs[0], null);
+});

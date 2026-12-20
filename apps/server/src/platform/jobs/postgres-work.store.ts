@@ -52,14 +52,14 @@ export class PostgresWorkStore implements DurableWorkStore {
         const found: WorkDue[] = [];
         for (const queue of queues) {
           const relation = table(queue);
-          // Separate branches let the pending scan stop at the due_at bound.
+          // A stable clock and separate branches let the pending scan stop at the due_at bound.
           const result = await client.query<{ kind: string; count: number }>(
             `SELECT kind, LEAST(count(*), $3)::integer AS count FROM (
               SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
-                AND state = 'pending' AND due_at <= clock_timestamp()
+                AND state = 'pending' AND due_at <= statement_timestamp()
               UNION ALL
               SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
-                AND state = 'running' AND lease_expires_at <= clock_timestamp()
+                AND state = 'running' AND lease_expires_at <= statement_timestamp()
             ) AS due GROUP BY kind ORDER BY kind`,
             [input.workspaceId, [...input.kinds[queue]], input.limit],
           );
