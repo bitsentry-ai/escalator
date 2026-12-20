@@ -19,7 +19,7 @@ export interface MetricsTransaction extends SignalTransaction {
   metrics: {
     lockCapacity(): Promise<void>;
     get(id: string): Promise<MetricMonitor | undefined>;
-    /** Source before monitor, then work claim, in all mutation and execution paths. */
+    /** Locks the monitor and requires its source; a caller locks the source first and the work claim after. */
     lock(id: string): Promise<MetricMonitor | undefined>;
     list(page: PageRequest): Promise<Page<MetricMonitor>>;
     put(value: MetricMonitor, expectedVersion: number | null): Promise<boolean>;

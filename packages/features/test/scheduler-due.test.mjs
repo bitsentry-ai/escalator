@@ -63,15 +63,18 @@ test("an idle peek claims nothing and keeps every worker healthy", async () => {
   };
   const work = scheduler(store, { "probe.execute": 3 });
   work.start();
-  await until(() => peeks.length === 1);
+  await until(() => peeks.length === 2);
   await until(() => work.progress().laneAgeMs.every((age) => age !== null));
   await work.stop();
   assert.equal(claims, 0);
-  assert.deepEqual(peeks[0].kinds, {
-    job: ["paging.step", "probe.execute"],
-    outbox: ["paging.send"],
-  });
-  assert.equal(peeks[0].limit, 3);
+  assert.deepEqual(
+    peeks.map((peek) => peek.kinds),
+    [
+      { job: ["paging.step", "probe.execute"], outbox: [] },
+      { job: [], outbox: ["paging.send"] },
+    ],
+  );
+  assert.ok(peeks.every((peek) => peek.limit === 3));
   assert.equal(work.progress().laneAgeMs.length, 5);
 });
 test("a peek wakes only due lanes, up to their due count", async () => {
@@ -147,4 +150,35 @@ test("stores without a peek keep one poller per worker", async () => {
   await until(() => claimed.length === 3);
   await work.stop();
   assert.deepEqual(claimed.sort(), ["job", "job", "outbox"]);
+});
+test("a slow job peek cannot hold back outbox delivery", async () => {
+  const sent = [];
+  let releaseJob = () => {};
+  const store = {
+    async due(input) {
+      if (input.kinds.job.length) {
+        await new Promise((resolve) => {
+          releaseJob = resolve;
+        });
+        return [];
+      }
+      return sent.length
+        ? []
+        : [{ queue: "outbox", kind: "paging.send", count: 1 }];
+    },
+    async claim(input) {
+      if (input.queue !== "outbox" || sent.length) return undefined;
+      sent.push(input.kinds[0]);
+      return lease(input, "paging.send");
+    },
+    async settle() {
+      return true;
+    },
+  };
+  const work = scheduler(store);
+  work.start();
+  await until(() => sent.length === 1);
+  releaseJob();
+  await work.stop();
+  assert.deepEqual(sent, ["paging.send"]);
 });

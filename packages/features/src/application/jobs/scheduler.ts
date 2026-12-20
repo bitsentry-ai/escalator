@@ -136,47 +136,45 @@ export class DurableWorkScheduler {
       lanes.flatMap((lane, index) => lane.map((kind) => [kind, index])),
     );
     const limit = Math.max(1, ...counts);
-    // One read-only peek per interval replaces a claim transaction per idle worker.
-    this.loops = queues.length
-      ? [
-          new WorkPoller(
-            async () => {
-              const found = await due({
-                workspaceId,
-                kinds: queueKinds,
-                limit,
-              });
-              if (!this.running) return "idle";
-              const wanted = new Map<number, number>();
-              for (const entry of found) {
-                const lane =
-                  entry.queue === "outbox"
-                    ? lanes.length
-                    : laneOf.get(entry.kind);
-                if (lane !== undefined)
-                  wanted.set(lane, (wanted.get(lane) ?? 0) + entry.count);
-              }
-              for (const worker of workerSlots) {
-                const drain = drains[worker.index];
-                if (drain.busy) continue;
-                const count = wanted.get(worker.lane) ?? 0;
-                if (count > 0) {
-                  wanted.set(worker.lane, count - 1);
-                  drain.wake();
-                } else if (worker.monitored)
-                  this.health.record(worker.index, "idle");
-              }
-              return "idle";
-            },
-            {
-              ...pollerOptions,
-              onError: (error) => {
-                for (const queue of queues) pollerOptions.onError(queue, error);
-              },
-            },
-          ),
-        ]
-      : [];
+    // One read-only peek per queue and interval replaces a claim transaction per idle
+    // worker; each queue peeks alone so a slow job scan cannot delay outbox delivery.
+    this.loops = queues.map(
+      (queue) =>
+        new WorkPoller(
+          async () => {
+            const found = await due({
+              workspaceId,
+              kinds: { job: [], outbox: [], [queue]: queueKinds[queue] },
+              limit,
+            });
+            if (!this.running) return "idle";
+            const wanted = new Map<number, number>();
+            for (const entry of found) {
+              const lane =
+                entry.queue === "outbox"
+                  ? lanes.length
+                  : laneOf.get(entry.kind);
+              if (entry.queue === queue && lane !== undefined)
+                wanted.set(lane, (wanted.get(lane) ?? 0) + entry.count);
+            }
+            for (const worker of workerSlots) {
+              const drain = drains[worker.index];
+              if (worker.queue !== queue || drain.busy) continue;
+              const count = wanted.get(worker.lane) ?? 0;
+              if (count > 0) {
+                wanted.set(worker.lane, count - 1);
+                drain.wake();
+              } else if (worker.monitored)
+                this.health.record(worker.index, "idle");
+            }
+            return "idle";
+          },
+          {
+            ...pollerOptions,
+            onError: (error) => pollerOptions.onError(queue, error),
+          },
+        ),
+    );
   }
   start(): void {
     if (this.stopping) throw new Error("Work scheduler is stopping");

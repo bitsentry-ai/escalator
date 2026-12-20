@@ -1,4 +1,4 @@
-import { checkPostgresCompatibility } from "../database/compatibility.js";
+import { beginScoped } from "../database/scoped.js";
 import type { Pool, PoolClient } from "pg";
 import {
   workspaceIdSchema,
@@ -82,14 +82,13 @@ export class PostgresHealthReader implements OperationalHealthReader {
     bounded.addEventListener("abort", abort, { once: true });
     try {
       bounded.throwIfAborted();
-      await client.query("BEGIN READ ONLY");
-      await client.query("SET LOCAL statement_timeout = '1s'");
-      await client.query("SET LOCAL lock_timeout = '500ms'");
-      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
-        scope,
-      ]);
+      await beginScoped(client, scope, {
+        readOnly: true,
+        statementTimeout: "1s",
+        lockTimeout: "500ms",
+        compatibility: "read",
+      });
       bounded.throwIfAborted();
-      await checkPostgresCompatibility(client);
       const { rows } = await client.query<{
         database_now: Date;
         oldest_job: Date | null;

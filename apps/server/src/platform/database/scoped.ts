@@ -7,8 +7,15 @@ import {
 import {
   assertEscalatorCompatibility,
   workspaceIdSchema,
+  type AdapterCompatibility,
 } from "@bitsentry-escalator/features/contracts";
-import { standaloneAdapterCompatibility } from "./compatibility.js";
+/** Host-owned declaration, reviewed whenever an adapter/schema contract changes. */
+export const standaloneAdapterCompatibility: AdapterCompatibility =
+  Object.freeze({
+    contractVersion: 1,
+    minimumSchemaVersion: 1,
+    maximumSchemaVersion: 1,
+  });
 
 type Duration = `${number}ms` | `${number}s`;
 export interface ScopeOptions {
@@ -24,15 +31,11 @@ export const deploymentScope: ScopeOptions = {
   clearDeploymentToken: true,
 };
 const duration = (value: Duration) => {
-  if (!/^\d{1,6}m?s$/.test(value)) throw new Error("Invalid timeout");
+  if (!/^[1-9]\d{0,5}m?s$/.test(value)) throw new Error("Invalid timeout");
   return escapeLiteral(value);
 };
 /** One round trip opens the transaction, applies its limits, scopes RLS and takes the compatibility fence. */
-export async function beginScoped(
-  db: Pick<PoolClient, "query">,
-  workspaceId: string,
-  options: ScopeOptions = {},
-): Promise<Date> {
+function setupStatements(workspaceId: string, options: ScopeOptions) {
   if (workspaceId !== "") workspaceIdSchema.parse(workspaceId);
   const compatibility = options.compatibility ?? "share";
   if (compatibility === "share" && options.readOnly)
@@ -65,6 +68,19 @@ export async function beginScoped(
       : []),
     `SELECT ${select}${from}`,
   ];
+  return { statements, compatibility };
+}
+export async function beginScoped(
+  db: Pick<PoolClient, "query">,
+  workspaceId: string,
+  options: ScopeOptions = {},
+): Promise<Date> {
+  return runSetup(db, setupStatements(workspaceId, options));
+}
+async function runSetup(
+  db: Pick<PoolClient, "query">,
+  { statements, compatibility }: ReturnType<typeof setupStatements>,
+): Promise<Date> {
   const results = (await db.query(statements.join("; "))) as unknown as
     QueryResult | QueryResult[];
   if (!Array.isArray(results) || results.length !== statements.length)
@@ -102,10 +118,11 @@ export async function scopedTransaction<T>(
   options: ScopeOptions,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
+  const setup = setupStatements(workspaceId, options);
   const client = await pool.connect();
   let destroy = false;
   try {
-    await beginScoped(client, workspaceId, options);
+    await runSetup(client, setup);
     const result = await work(client);
     await client.query("COMMIT");
     return result;

@@ -80,8 +80,15 @@ export class RetentionCoordinator {
         await this.tick();
         return "idle";
       },
-      // Schedule repair waits an hour, so verifying it every minute loses nothing.
-      { intervalMs: 60_000, batchSize: 1, onError },
+      // Each scope is verified about once a minute; repair itself waits an hour.
+      {
+        intervalMs: Math.max(
+          5000,
+          Math.floor(60_000 / Math.max(1, scopes.length)),
+        ),
+        batchSize: 1,
+        onError,
+      },
     );
   }
   async tick(): Promise<void> {

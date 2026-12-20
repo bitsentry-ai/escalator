@@ -18,7 +18,7 @@ import { sharingDestination } from "../../platform/diagnostics/sharing-destinati
 import { ReportSharingLoop } from "../../platform/diagnostics/report-sharing.loop.js";
 import { PostgresReportSharingStore } from "../../platform/database/postgres-report-sharing.store.js";
 import { PostgresDiagnosticsReader } from "../../platform/database/postgres-diagnostics.reader.js";
-import { standaloneAdapterCompatibility } from "../../platform/database/compatibility.js";
+import { standaloneAdapterCompatibility } from "../../platform/database/scoped.js";
 import { OperationalHealthController } from "../../platform/health/health.controller.js";
 import { MetricsModule } from "../metrics/metrics.module.js";
 import { MetricDeployment } from "@bitsentry-escalator/features/application";

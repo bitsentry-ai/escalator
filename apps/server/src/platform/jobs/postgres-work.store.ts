@@ -40,29 +40,33 @@ export class PostgresWorkStore implements DurableWorkStore {
   }
   async due(input: WorkDueQuery): Promise<WorkDue[]> {
     validateWorkDue(input);
-    const lateral = (relation: string, kinds: string) =>
-      `SELECT k.kind, d.count FROM unnest(${kinds}::text[]) AS k(kind)
-      CROSS JOIN LATERAL (SELECT count(*)::integer AS count FROM (
-        SELECT 1 FROM ${relation} WHERE workspace_id = $1 AND kind = k.kind
-          AND ((state = 'pending' AND due_at <= clock_timestamp())
-            OR (state = 'running' AND lease_expires_at <= clock_timestamp()))
-        LIMIT $4) AS capped) AS d WHERE d.count > 0`;
+    const queues = (["job", "outbox"] as const).filter(
+      (queue) => input.kinds[queue].length > 0,
+    );
+    if (!queues.length) return [];
     return scopedTransaction(
       this.pool,
       input.workspaceId,
       { statementTimeout: "5s", readOnly: true, compatibility: "read" },
       async (client) => {
-        const result = await client.query<WorkDue>(
-          `SELECT 'job' AS queue, kind, count FROM (${lateral("escalator_job", "$2")}) AS job
-          UNION ALL SELECT 'outbox' AS queue, kind, count FROM (${lateral("escalator_outbox", "$3")}) AS outbox`,
-          [
-            input.workspaceId,
-            [...input.kinds.job],
-            [...input.kinds.outbox],
-            input.limit,
-          ],
-        );
-        return result.rows;
+        const found: WorkDue[] = [];
+        for (const queue of queues) {
+          const relation = table(queue);
+          // Separate branches let the pending scan stop at the due_at bound.
+          const result = await client.query<{ kind: string; count: number }>(
+            `SELECT kind, LEAST(count(*), $3)::integer AS count FROM (
+              SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
+                AND state = 'pending' AND due_at <= clock_timestamp()
+              UNION ALL
+              SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
+                AND state = 'running' AND lease_expires_at <= clock_timestamp()
+            ) AS due GROUP BY kind ORDER BY kind`,
+            [input.workspaceId, [...input.kinds[queue]], input.limit],
+          );
+          for (const row of result.rows)
+            found.push({ queue, kind: row.kind, count: row.count });
+        }
+        return found;
       },
     );
   }

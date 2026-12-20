@@ -13,6 +13,7 @@ export async function investigationTransaction<T>(
   scope: WorkspaceId,
   work: (db: PoolClient) => Promise<T>,
   timeoutMs = 10000,
+  compatibility: "share" | "none" = "none",
 ): Promise<T> {
   workspaceIdSchema.parse(scope);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 10 || timeoutMs > 10000)
@@ -47,7 +48,7 @@ export async function investigationTransaction<T>(
     try {
       await beginScoped(db, scope, {
         statementTimeout: "5s",
-        compatibility: "none",
+        compatibility,
       });
       const value = await work(db);
       if (finished) throw new Error("Investigation transaction timed out");

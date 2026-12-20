@@ -1,4 +1,3 @@
-import { checkPostgresCompatibility } from "./compatibility.js";
 import { RepositoryConnections } from "@bitsentry-escalator/features/investigation";
 import {
   readRepositoryBinding,
@@ -83,8 +82,15 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
   private async scoped<T>(
     workspaceId: WorkspaceId,
     work: (db: PoolClient) => Promise<T>,
+    compatibility: "share" | "none" = "none",
   ): Promise<T> {
-    return investigationTransaction(this.pool, workspaceId, work);
+    return investigationTransaction(
+      this.pool,
+      workspaceId,
+      work,
+      undefined,
+      compatibility,
+    );
   }
 
   /** Join an already scoped paging transaction; this method never commits it. */
@@ -246,68 +252,71 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
       input.leaseMs > 120000
     )
       throw new Error("Invalid investigation lease");
-    return this.scoped(input.workspaceId, async (db) => {
-      await checkPostgresCompatibility(db, true);
-      if (
-        !(await this.policy.authorizeRuntime(
-          db,
-          input.workspaceId,
-          input.runtimeId,
-        ))
-      )
-        return undefined;
-      const candidate = await db.query<{ id: string }>(
-        `SELECT i.id FROM escalator_investigation i JOIN escalator_job j ON j.workspace_id=i.workspace_id AND j.id=i.id WHERE i.workspace_id=$1 AND j.kind='investigation.run' AND ((j.state='pending' AND j.due_at<=clock_timestamp()) OR (j.state='running' AND j.lease_expires_at<=clock_timestamp())) ORDER BY j.due_at,i.id FOR UPDATE OF i SKIP LOCKED LIMIT 1`,
-        [input.workspaceId],
-      );
-      if (!candidate.rows[0]) return undefined;
-      const row = await this.locked(
-        db,
-        input.workspaceId,
-        candidate.rows[0].id,
-      );
-      if (
-        !row ||
-        row.live ||
-        !["pending", "running"].includes(row.state) ||
-        row.lease_token === input.claimToken
-      )
-        return undefined;
-      if (
-        !(await this.policy.authorizeRuntime(
-          db,
-          input.workspaceId,
-          input.runtimeId,
-        ))
-      )
-        return undefined;
-      if (
-        row.attempt_count >= this.maxAttempts ||
-        !(await this.currentConfiguration(db, input.workspaceId, row))
-      ) {
-        await db.query(
-          `UPDATE escalator_job SET state='failed',lease_token=NULL,lease_expires_at=NULL,completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2`,
-          [input.workspaceId, row.id],
+    return this.scoped(
+      input.workspaceId,
+      async (db) => {
+        if (
+          !(await this.policy.authorizeRuntime(
+            db,
+            input.workspaceId,
+            input.runtimeId,
+          ))
+        )
+          return undefined;
+        const candidate = await db.query<{ id: string }>(
+          `SELECT i.id FROM escalator_investigation i JOIN escalator_job j ON j.workspace_id=i.workspace_id AND j.id=i.id WHERE i.workspace_id=$1 AND j.kind='investigation.run' AND ((j.state='pending' AND j.due_at<=clock_timestamp()) OR (j.state='running' AND j.lease_expires_at<=clock_timestamp())) ORDER BY j.due_at,i.id FOR UPDATE OF i SKIP LOCKED LIMIT 1`,
+          [input.workspaceId],
         );
-        return undefined;
-      }
-      const claimed = await db.query(
-        `UPDATE escalator_job SET state='running',lease_token=$3,lease_expires_at=clock_timestamp()+($4::integer*interval '1 millisecond'),attempt_count=attempt_count+1,updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2 AND kind='investigation.run' AND lease_token IS DISTINCT FROM $3 AND ((state='pending' AND due_at<=clock_timestamp()) OR (state='running' AND lease_expires_at<=clock_timestamp())) RETURNING id`,
-        [input.workspaceId, row.id, input.claimToken, input.leaseMs],
-      );
-      if (claimed.rowCount !== 1) return undefined;
-      await db.query(
-        `UPDATE escalator_investigation SET runtime_id=$3,updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2`,
-        [input.workspaceId, row.id, input.runtimeId],
-      );
-      return this.claimValue(
-        input.workspaceId,
-        expectDefined(
-          await this.locked(db, input.workspaceId, row.id),
-          "claimed investigation",
-        ),
-      );
-    });
+        if (!candidate.rows[0]) return undefined;
+        const row = await this.locked(
+          db,
+          input.workspaceId,
+          candidate.rows[0].id,
+        );
+        if (
+          !row ||
+          row.live ||
+          !["pending", "running"].includes(row.state) ||
+          row.lease_token === input.claimToken
+        )
+          return undefined;
+        if (
+          !(await this.policy.authorizeRuntime(
+            db,
+            input.workspaceId,
+            input.runtimeId,
+          ))
+        )
+          return undefined;
+        if (
+          row.attempt_count >= this.maxAttempts ||
+          !(await this.currentConfiguration(db, input.workspaceId, row))
+        ) {
+          await db.query(
+            `UPDATE escalator_job SET state='failed',lease_token=NULL,lease_expires_at=NULL,completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2`,
+            [input.workspaceId, row.id],
+          );
+          return undefined;
+        }
+        const claimed = await db.query(
+          `UPDATE escalator_job SET state='running',lease_token=$3,lease_expires_at=clock_timestamp()+($4::integer*interval '1 millisecond'),attempt_count=attempt_count+1,updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2 AND kind='investigation.run' AND lease_token IS DISTINCT FROM $3 AND ((state='pending' AND due_at<=clock_timestamp()) OR (state='running' AND lease_expires_at<=clock_timestamp())) RETURNING id`,
+          [input.workspaceId, row.id, input.claimToken, input.leaseMs],
+        );
+        if (claimed.rowCount !== 1) return undefined;
+        await db.query(
+          `UPDATE escalator_investigation SET runtime_id=$3,updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2`,
+          [input.workspaceId, row.id, input.runtimeId],
+        );
+        return this.claimValue(
+          input.workspaceId,
+          expectDefined(
+            await this.locked(db, input.workspaceId, row.id),
+            "claimed investigation",
+          ),
+        );
+      },
+      "share",
+    );
   }
   private async fence(db: PoolClient, input: InvestigationClaim) {
     const row = await this.locked(db, input.scope.workspaceId, input.id);

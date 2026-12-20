@@ -95,7 +95,6 @@ export class PostgresFoundationRepository implements FoundationRepository {
       if (workspaceId !== scope) throw new PersistenceError("scope_violation");
     };
     try {
-      guard.assertCommittable();
       const now = await beginScoped(connection, scope, options);
       const entity = <E extends Service | Environment | Responder>(
         table: string,
