@@ -1,21 +1,42 @@
-import { RulesRoute } from "./rules/RulesRoute.js";
-import { LabelsRoute } from "./labels/LabelsRoute.js";
-import { InvestigationSettingsRoute } from "./investigation/InvestigationSettingsRoute.js";
-import { DeploymentsRoute } from "./deployments/DeploymentsRoute.js";
-import { RetentionRoute } from "./retention/RetentionRoute.js";
-import { MetricsRoute } from "./metrics/MetricsRoute.js";
-import { HeartbeatsRoute } from "./heartbeats/HeartbeatsRoute.js";
-import { SourcesRoute } from "./sources/SourcesRoute.js";
-import { ProbesRoute } from "./probes/ProbesRoute.js";
-import { DiagnosticsRoute } from "./diagnostics/DiagnosticsRoute.js";
-import { hasCapability } from "@bitsentry-escalator/features/contracts";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { hasCapability } from "@bitsentry-escalator/features/contracts";
+import {
+  DeploymentsScreen,
+  DiagnosticsScreen,
+  HeartbeatsScreen,
+  IncidentsScreen,
+  InvestigationSettingsScreen,
+  LabelsScreen,
+  MetricsScreen,
+  OnCallScreen,
+  ProbesScreen,
+  RetentionScreen,
+  RulesScreen,
+  ServicesScreen,
+  SettingsScreen,
+  SourcesScreen,
+} from "@bitsentry-escalator/features/ui";
 import type { LocalAuthClient, LocalUser } from "../auth/auth-client.js";
-import { ServicesRoute } from "./services/ServicesRoute.js";
-import { IncidentsRoute } from "./incidents/IncidentsRoute.js";
-import { OnCallRoute } from "./oncall/OnCallRoute.js";
-import { SettingsRoute } from "./settings/SettingsRoute.js";
+import {
+  deploymentSettingsClient,
+  deploymentsClient,
+  diagnosticsClient,
+  heartbeatsClient,
+  incidentsClient,
+  investigationReportsClient,
+  investigationSettingsClient,
+  labelsClient,
+  metricsClient,
+  oncallClient,
+  probesClient,
+  retentionClient,
+  rulesClient,
+  servicesClient,
+  settingsClient,
+  sourcesClient,
+} from "./clients.js";
+
 type ShellView =
   | "services"
   | "incidents"
@@ -31,6 +52,23 @@ type ShellView =
   | "labels"
   | "rules"
   | "diagnostics";
+
+const NAV_ITEMS: readonly { view: ShellView; label: string }[] = [
+  { view: "services", label: "services.title" },
+  { view: "incidents", label: "incidents.heading" },
+  { view: "oncall", label: "oncall.heading" },
+  { view: "contacts", label: "settings.heading" },
+  { view: "probes", label: "probes.heading" },
+  { view: "sources", label: "sources.heading" },
+  { view: "heartbeats", label: "heartbeats.heading" },
+  { view: "metrics", label: "metrics.heading" },
+  { view: "deployments", label: "deployments.heading" },
+  { view: "retention", label: "retention.heading" },
+  { view: "investigation", label: "investigationSettings.heading" },
+  { view: "labels", label: "labels.heading" },
+  { view: "rules", label: "rules.heading" },
+];
+
 function ShellRoute({
   view,
   client,
@@ -40,37 +78,158 @@ function ShellRoute({
   client: LocalAuthClient;
   user: LocalUser;
 }) {
-  switch (view) {
-    case "services":
-      return <ServicesRoute client={client} user={user} />;
-    case "sources":
-      return <SourcesRoute client={client} user={user} />;
-    case "heartbeats":
-      return <HeartbeatsRoute client={client} user={user} />;
-    case "rules":
-      return <RulesRoute client={client} user={user} />;
-    case "labels":
-      return <LabelsRoute client={client} user={user} />;
-    case "investigation":
-      return <InvestigationSettingsRoute client={client} user={user} />;
-    case "deployments":
-      return <DeploymentsRoute client={client} user={user} />;
-    case "retention":
-      return <RetentionRoute client={client} user={user} />;
-    case "metrics":
-      return <MetricsRoute client={client} user={user} />;
-    case "probes":
-      return <ProbesRoute client={client} user={user} />;
-    case "diagnostics":
-      return <DiagnosticsRoute client={client} user={user} />;
-    case "contacts":
-      return <SettingsRoute client={client} user={user} />;
-    case "oncall":
-      return <OnCallRoute client={client} user={user} />;
-    default:
-      return <IncidentsRoute client={client} user={user} />;
-  }
+  const { t } = useTranslation("escalator");
+  const translate = (key: string) => t(key);
+  const canManageService = hasCapability(user.role, "service:manage");
+  const canManageSchedule = hasCapability(user.role, "schedule:manage");
+  const canResolve = hasCapability(user.role, "incident:resolve");
+  const canManageSecrets = hasCapability(user.role, "secret:manage");
+  const c = useMemo(
+    () => ({
+      services: servicesClient(client),
+      incidents: incidentsClient(client),
+      oncall: oncallClient(client),
+      settings: settingsClient(client),
+      probes: probesClient(client),
+      sources: sourcesClient(client),
+      heartbeats: heartbeatsClient(client),
+      metrics: metricsClient(client),
+      retention: retentionClient(client),
+      deployments: deploymentsClient(client),
+      deploymentSettings: deploymentSettingsClient(client),
+      investigationReports: investigationReportsClient(client),
+      labels: labelsClient(client),
+      rules: rulesClient(client),
+      diagnostics: diagnosticsClient(client),
+    }),
+    [client],
+  );
+  const investigationSettings = useMemo(
+    () => investigationSettingsClient(client, canManageSecrets),
+    [client, canManageSecrets],
+  );
+
+  const routes: Record<ShellView, () => React.JSX.Element> = {
+    services: () => (
+      <ServicesScreen
+        key={user.id}
+        client={c.services}
+        canCreate={canManageService}
+        t={translate}
+      />
+    ),
+    incidents: () => (
+      <IncidentsScreen
+        key={user.id}
+        client={c.incidents}
+        reports={c.investigationReports}
+        labels={c.labels}
+        rules={c.rules}
+        canCreate={hasCapability(user.role, "incident:create")}
+        canResolve={canResolve}
+        canManageEnvironment={canManageService}
+        t={translate}
+      />
+    ),
+    oncall: () => (
+      <OnCallScreen
+        key={user.id}
+        client={c.oncall}
+        canManage={canManageSchedule}
+        t={translate}
+      />
+    ),
+    contacts: () => (
+      <SettingsScreen
+        key={user.id}
+        client={c.settings}
+        canManage={canManageSchedule}
+        t={translate}
+      />
+    ),
+    probes: () => (
+      <ProbesScreen
+        key={user.id}
+        client={c.probes}
+        canManage={canManageService}
+        t={translate}
+      />
+    ),
+    sources: () => (
+      <SourcesScreen
+        key={user.id}
+        client={c.sources}
+        canManage={canManageService}
+        t={translate}
+      />
+    ),
+    heartbeats: () => (
+      <HeartbeatsScreen
+        key={user.id}
+        client={c.heartbeats}
+        canManage={canManageService}
+        t={translate}
+      />
+    ),
+    metrics: () => (
+      <MetricsScreen
+        key={user.id}
+        client={c.metrics}
+        canManage={canManageService}
+        t={translate}
+      />
+    ),
+    retention: () => (
+      <RetentionScreen
+        key={user.id}
+        client={c.retention}
+        canManage={canManageService}
+        t={translate}
+      />
+    ),
+    deployments: () => (
+      <DeploymentsScreen
+        key={user.id}
+        client={c.deployments}
+        settings={c.deploymentSettings}
+        canManage={canManageService}
+        pagingAvailable={true}
+        incidents={c.incidents}
+        canResolve={canResolve}
+        t={translate}
+      />
+    ),
+    investigation: () => (
+      <InvestigationSettingsScreen
+        key={user.id}
+        client={investigationSettings}
+        canManage={canManageService}
+        t={translate}
+      />
+    ),
+    labels: () => (
+      <LabelsScreen
+        key={user.id}
+        client={c.labels}
+        canLabel={canResolve}
+        t={translate}
+      />
+    ),
+    rules: () => (
+      <RulesScreen
+        key={`${user.id}:${user.role}`}
+        client={c.rules}
+        t={translate}
+      />
+    ),
+    diagnostics: () => (
+      <DiagnosticsScreen key={user.id} client={c.diagnostics} t={translate} />
+    ),
+  };
+
+  return routes[view]();
 }
+
 export function EscalatorShell({
   client,
   user,
@@ -83,84 +242,15 @@ export function EscalatorShell({
   return (
     <>
       <nav aria-label={t("title")}>
-        <button
-          aria-pressed={view === "services"}
-          onClick={() => setView("services")}
-        >
-          {t("services.title")}
-        </button>
-        <button
-          aria-pressed={view === "incidents"}
-          onClick={() => setView("incidents")}
-        >
-          {t("incidents.heading")}
-        </button>
-        <button
-          aria-pressed={view === "oncall"}
-          onClick={() => setView("oncall")}
-        >
-          {t("oncall.heading")}
-        </button>
-        <button
-          aria-pressed={view === "contacts"}
-          onClick={() => setView("contacts")}
-        >
-          {t("settings.heading")}
-        </button>
-        <button
-          aria-pressed={view === "probes"}
-          onClick={() => setView("probes")}
-        >
-          {t("probes.heading")}
-        </button>
-        <button
-          aria-pressed={view === "sources"}
-          onClick={() => setView("sources")}
-        >
-          {t("sources.heading")}
-        </button>
-        <button
-          aria-pressed={view === "heartbeats"}
-          onClick={() => setView("heartbeats")}
-        >
-          {t("heartbeats.heading")}
-        </button>
-        <button
-          aria-pressed={view === "metrics"}
-          onClick={() => setView("metrics")}
-        >
-          {t("metrics.heading")}
-        </button>
-        <button
-          aria-pressed={view === "deployments"}
-          onClick={() => setView("deployments")}
-        >
-          {t("deployments.heading")}
-        </button>
-        <button
-          aria-pressed={view === "retention"}
-          onClick={() => setView("retention")}
-        >
-          {t("retention.heading")}
-        </button>
-        <button
-          aria-pressed={view === "investigation"}
-          onClick={() => setView("investigation")}
-        >
-          {t("investigationSettings.heading")}
-        </button>
-        <button
-          aria-pressed={view === "labels"}
-          onClick={() => setView("labels")}
-        >
-          {t("labels.heading")}
-        </button>
-        <button
-          aria-pressed={view === "rules"}
-          onClick={() => setView("rules")}
-        >
-          {t("rules.heading")}
-        </button>
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.view}
+            aria-pressed={view === item.view}
+            onClick={() => setView(item.view)}
+          >
+            {t(item.label)}
+          </button>
+        ))}
         {hasCapability(user.role, "audit:read") && (
           <button
             aria-pressed={view === "diagnostics"}
