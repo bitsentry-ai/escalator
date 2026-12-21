@@ -11,6 +11,18 @@ import { expectDefined } from "../../contracts/expect-defined.js";
 export type WorkHandlers = Readonly<
   Record<WorkQueue, ReadonlyMap<string, WorkHandler>>
 >;
+export function registerJobHandler(
+  handlers: WorkHandlers,
+  kind: string,
+  duplicateMessage: string,
+  handler: WorkHandler,
+): WorkHandlers {
+  if (handlers.job.has(kind)) throw new Error(duplicateMessage);
+  return {
+    job: new Map<string, WorkHandler>([...handlers.job, [kind, handler]]),
+    outbox: handlers.outbox,
+  };
+}
 /** Host owns identity, database and lifetime; both queues use the same durable protocol. */
 export class DurableWorkScheduler {
   private readonly loops: WorkPoller[];

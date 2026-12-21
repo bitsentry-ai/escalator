@@ -15,8 +15,12 @@ import {
 import {
   PersistenceError,
   type FoundationTransaction,
-  type PageRequest,
 } from "../ports/persistence.js";
+import {
+  assertOpaquePage,
+  assertScoped,
+  required,
+} from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { DeploymentRecordStore, DeploymentTransaction } from "./ports.js";
 import {
@@ -37,20 +41,6 @@ export class DeploymentPersistenceError extends Error {
     super(code);
   }
 }
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
-function page(value: PageRequest): void {
-  if (
-    !Number.isInteger(value.limit) ||
-    value.limit < 1 ||
-    value.limit > 100 ||
-    (value.after !== undefined &&
-      !opaqueIdSchema.safeParse(value.after).success)
-  )
-    throw new PersistenceError("invalid_page");
-}
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 /** One shared validation layer around scoped host storage and one physical transaction. */
@@ -59,10 +49,8 @@ export function deploymentTransaction(
   store: DeploymentRecordStore,
   guard: TransactionGuard,
 ): DeploymentTransaction {
-  function scoped(value: { workspaceId: string }): void {
-    if (value.workspaceId !== base.workspaceId)
-      throw new PersistenceError("scope_violation");
-  }
+  const scoped = (value: { workspaceId: string }) =>
+    assertScoped(base.workspaceId, value);
   async function recorded(at: string): Promise<void> {
     const value = Date.parse(utcTimestampSchema.parse(at));
     const latest = Date.parse(
@@ -129,7 +117,7 @@ export function deploymentTransaction(
         }),
       list: (input) =>
         guard.operation(async () => {
-          page(input);
+          assertOpaquePage(input);
           const result = await store.listTargets(input);
           for (const row of result.items)
             scoped(deploymentTargetSchema.parse(row));
@@ -189,7 +177,7 @@ export function deploymentTransaction(
       list: (targetId, input) =>
         guard.operation(async () => {
           const owner = await target(targetId);
-          page(input);
+          assertOpaquePage(input);
           const result = await store.listTokens(owner.id, input);
           for (const row of result.items) {
             const value = deploymentTokenSchema.parse(row);
@@ -251,7 +239,7 @@ export function deploymentTransaction(
       list: (targetId, input) =>
         guard.operation(async () => {
           const owner = await target(targetId);
-          page(input);
+          assertOpaquePage(input);
           const result = await store.listDeployments(owner.id, input);
           return {
             ...result,

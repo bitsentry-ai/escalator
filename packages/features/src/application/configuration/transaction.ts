@@ -13,7 +13,8 @@ import {
   previewSchedule,
   validateSchedule,
 } from "../../domain/schedule/resolve.js";
-import { PersistenceError, type PageRequest } from "../ports/persistence.js";
+import { PersistenceError } from "../ports/persistence.js";
+import { assertStringPage, required } from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { PagingTransaction } from "../paging/persistence.js";
 import type {
@@ -35,20 +36,6 @@ export class ConfigurationError extends Error {
   ) {
     super(code);
   }
-}
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
-function query(value: PageRequest): void {
-  if (
-    !Number.isInteger(value.limit) ||
-    value.limit < 1 ||
-    value.limit > 100 ||
-    (value.after !== undefined &&
-      (typeof value.after !== "string" || value.after.length > 200))
-  )
-    throw new PersistenceError("invalid_page");
 }
 /** Shared validation; host primitives must use the same scoped physical transaction. */
 export function configurationTransaction(
@@ -112,7 +99,7 @@ export function configurationTransaction(
         }),
       list: (input) =>
         guard.operation(() => {
-          query(input);
+          assertStringPage(input);
           return store.list(kind, input);
         }),
       put: (input, expected) =>
@@ -194,13 +181,13 @@ export function configurationTransaction(
       }),
     list: (input) =>
       guard.operation(() => {
-        query(input);
+        assertStringPage(input);
         return store.list("previews", input);
       }),
     forSchedule: (id, input) =>
       guard.operation(() => {
         opaqueIdSchema.parse(id);
-        query(input);
+        assertStringPage(input);
         return store.list("previews", input, id);
       }),
     insert: (input) =>

@@ -8,7 +8,12 @@ import {
 import { opaqueIdSchema } from "../../contracts/identity.js";
 import { observeProbe } from "../../domain/probes/observe.js";
 import { validateSyntheticProbe } from "../../domain/probes/assertions.js";
-import { PersistenceError, type PageRequest } from "../ports/persistence.js";
+import { PersistenceError } from "../ports/persistence.js";
+import {
+  assertOpaquePage,
+  assertScoped,
+  required,
+} from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalTransaction } from "../signals/ports.js";
 import type { ProbeTransaction, ProbeRecordStore } from "./ports.js";
@@ -28,20 +33,6 @@ export class ProbePersistenceError extends Error {
     super(code);
   }
 }
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
-function page(input: PageRequest) {
-  if (
-    !Number.isInteger(input.limit) ||
-    input.limit < 1 ||
-    input.limit > 100 ||
-    (input.after !== undefined &&
-      !opaqueIdSchema.safeParse(input.after).success)
-  )
-    throw new PersistenceError("invalid_page");
-}
 /** Hosts supply scoped SQL only. Validation, lock ordering and poisoned handles are shared. */
 export function probeTransaction(
   base: SignalTransaction,
@@ -51,10 +42,8 @@ export function probeTransaction(
   const locked = new Map<string, Probe>();
   const writtenResults = new Map<string, ProbeResult>();
   let capacityLocked = false;
-  const scoped = (value: { workspaceId: string }) => {
-    if (value.workspaceId !== base.workspaceId)
-      throw new PersistenceError("scope_violation");
-  };
+  const scoped = (value: { workspaceId: string }) =>
+    assertScoped(base.workspaceId, value);
   const atNow = (value: string) => {
     if (Date.parse(value) !== Date.parse(base.now))
       throw new ProbePersistenceError("invalid_timestamp");
@@ -91,7 +80,7 @@ export function probeTransaction(
       lock: (id) => guard.operation(() => lock(id)),
       list: (input) =>
         guard.operation(() => {
-          page(input);
+          assertOpaquePage(input);
           return store.list(input);
         }),
       put: (input, expected) =>
@@ -187,7 +176,7 @@ export function probeTransaction(
       results: (id, input) =>
         guard.operation(() => {
           opaqueIdSchema.parse(id);
-          page(input);
+          assertOpaquePage(input);
           return store.results(id, input);
         }),
       recordResult: (input) =>

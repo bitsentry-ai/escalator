@@ -8,7 +8,12 @@ import {
   type HeartbeatState,
 } from "../../contracts/heartbeat.js";
 import { opaqueIdSchema } from "../../contracts/identity.js";
-import { PersistenceError, type PageRequest } from "../ports/persistence.js";
+import { PersistenceError } from "../ports/persistence.js";
+import {
+  assertOpaquePage,
+  assertScoped,
+  required,
+} from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalTransaction } from "../signals/ports.js";
 import type {
@@ -30,10 +35,6 @@ export function heartbeatReceiptId(
     .update(JSON.stringify(["heartbeat.ping", scope, probeId, eventId]))
     .digest("hex");
 }
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
 export function heartbeatTransaction(
   base: SignalTransaction,
   store: HeartbeatRecordStore,
@@ -42,10 +43,8 @@ export function heartbeatTransaction(
   const locked = new Map<string, Heartbeat>();
   const configured = new Set<string>();
   const accepted = new Map<string, HeartbeatState>();
-  const scoped = (value: { workspaceId: string }) => {
-    if (value.workspaceId !== base.workspaceId)
-      throw new PersistenceError("scope_violation");
-  };
+  const scoped = (value: { workspaceId: string }) =>
+    assertScoped(base.workspaceId, value);
   const owning = (id: string) => required(locked.get(id));
   async function lock(id: string) {
     opaqueIdSchema.parse(id);
@@ -71,7 +70,7 @@ export function heartbeatTransaction(
       lock: (id) => guard.operation(() => lock(id)),
       list: (input) =>
         guard.operation(() => {
-          validatePage(input);
+          assertOpaquePage(input);
           return store.list(input);
         }),
       put: (input, expected) =>
@@ -190,7 +189,7 @@ export function heartbeatTransaction(
       grants: (id, page) =>
         guard.operation(async () => {
           opaqueIdSchema.parse(id);
-          validatePage(page);
+          assertOpaquePage(page);
           required(await store.get(id));
           return store.grants(id, page);
         }),
@@ -217,14 +216,4 @@ export function heartbeatTransaction(
         }),
     },
   };
-}
-function validatePage(input: PageRequest) {
-  if (
-    !Number.isInteger(input.limit) ||
-    input.limit < 1 ||
-    input.limit > 100 ||
-    (input.after !== undefined &&
-      !opaqueIdSchema.safeParse(input.after).success)
-  )
-    throw new PersistenceError("invalid_page");
 }

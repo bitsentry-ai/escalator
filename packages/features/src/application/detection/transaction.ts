@@ -7,7 +7,12 @@ import {
 import type { AlertGroup } from "../../contracts/alerts.js";
 import { opaqueIdSchema } from "../../contracts/index.js";
 import { alertIdentity } from "../../domain/alerts/transition.js";
-import { PersistenceError, type PageRequest } from "../ports/persistence.js";
+import { PersistenceError } from "../ports/persistence.js";
+import {
+  assertOpaquePage,
+  assertScoped,
+  required,
+} from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { ConfigurationTransaction } from "../configuration/ports.js";
 import type { SignalTransaction } from "../signals/ports.js";
@@ -24,20 +29,6 @@ export class DetectionError extends Error {
     super(code);
   }
 }
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
-function page(value: PageRequest) {
-  if (
-    !Number.isInteger(value.limit) ||
-    value.limit < 1 ||
-    value.limit > 100 ||
-    (value.after !== undefined &&
-      !opaqueIdSchema.safeParse(value.after).success)
-  )
-    throw new PersistenceError("invalid_page");
-}
 /** Validation and transaction poisoning are shared; hosts supply only scoped SQL primitives. */
 export function detectionTransaction(
   base: ConfigurationTransaction & SignalTransaction,
@@ -45,10 +36,8 @@ export function detectionTransaction(
   guard: TransactionGuard,
 ): DetectionTransaction {
   const groups = new Map<string, AlertGroup | undefined>();
-  function scoped(value: { workspaceId: string }) {
-    if (value.workspaceId !== base.workspaceId)
-      throw new PersistenceError("scope_violation");
-  }
+  const scoped = (value: { workspaceId: string }) =>
+    assertScoped(base.workspaceId, value);
   function locked(key: string) {
     if (!groups.has(key)) throw new DetectionError("group_not_locked");
   }
@@ -64,7 +53,7 @@ export function detectionTransaction(
         ),
       bindings: (input) =>
         guard.operation(() => {
-          page(input);
+          assertOpaquePage(input);
           return store.bindings(input);
         }),
       putBinding: (input, expected) =>
@@ -197,7 +186,7 @@ export function detectionTransaction(
       forIncident: (id, input) =>
         guard.operation(() => {
           opaqueIdSchema.parse(id);
-          page(input);
+          assertOpaquePage(input);
           return store.forIncident(id, input);
         }),
       processed: (id) =>

@@ -9,7 +9,12 @@ import {
 } from "../../contracts/metric-records.js";
 import { opaqueIdSchema } from "../../contracts/identity.js";
 import { utcTimestampSchema } from "../../contracts/entities.js";
-import { PersistenceError, type PageRequest } from "../ports/persistence.js";
+import { PersistenceError } from "../ports/persistence.js";
+import {
+  assertOpaquePage,
+  assertScoped,
+  required,
+} from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalTransaction } from "../signals/ports.js";
 import type {
@@ -31,20 +36,6 @@ export class MetricPersistenceError extends Error {
     super(code);
   }
 }
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
-function page(input: PageRequest) {
-  if (
-    !Number.isInteger(input.limit) ||
-    input.limit < 1 ||
-    input.limit > 100 ||
-    (input.after !== undefined &&
-      !opaqueIdSchema.safeParse(input.after).success)
-  )
-    throw new PersistenceError("invalid_page");
-}
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export function metricsTransaction(
@@ -54,10 +45,8 @@ export function metricsTransaction(
 ): MetricsTransaction {
   const locked = new Map<string, MetricMonitor>();
   let capacityLocked = false;
-  const scoped = (value: { workspaceId: string }) => {
-    if (value.workspaceId !== base.workspaceId)
-      throw new PersistenceError("scope_violation");
-  };
+  const scoped = (value: { workspaceId: string }) =>
+    assertScoped(base.workspaceId, value);
   const owning = (id: string) => required(locked.get(id));
   const validateWindow = (query: MetricWindow) => {
     opaqueIdSchema.parse(query.monitorId);
@@ -123,7 +112,7 @@ export function metricsTransaction(
         }),
       list: (input) =>
         guard.operation(() => {
-          page(input);
+          assertOpaquePage(input);
           return store.list(input);
         }),
       put: (input, expected) =>
@@ -213,7 +202,7 @@ export function metricsTransaction(
       history: (id, input) =>
         guard.operation(() => {
           opaqueIdSchema.parse(id);
-          page(input);
+          assertOpaquePage(input);
           return store.history(id, input);
         }),
       window: (query) => guard.operation(() => window(query)),

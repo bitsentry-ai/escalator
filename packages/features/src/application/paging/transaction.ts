@@ -15,6 +15,7 @@ import {
   type FoundationTransaction,
   type PageRequest,
 } from "../ports/persistence.js";
+import { assertStringPage, required } from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { PagingTransaction } from "./persistence.js";
 import type {
@@ -39,22 +40,8 @@ export function pagingTransaction(
   const scope = base.workspaceId;
   async function ensureWorkspace(): Promise<void> {
     if (workspaceVerified) return;
-    requireValue(await base.workspace.get());
+    required(await base.workspace.get());
     workspaceVerified = true;
-  }
-  function requireValue<T>(value: T | undefined): T {
-    if (value === undefined) throw new PersistenceError("not_found");
-    return value;
-  }
-  function validateQuery(query: PageRequest): void {
-    if (
-      !Number.isInteger(query.limit) ||
-      query.limit < 1 ||
-      query.limit > 100 ||
-      (query.after !== undefined &&
-        (typeof query.after !== "string" || query.after.length > 200))
-    )
-      throw new PersistenceError("invalid_page");
   }
   function forParent<K extends "steps" | "deliveries" | "attempts">(
     kind: K,
@@ -63,7 +50,7 @@ export function pagingTransaction(
   ) {
     return guard.operation(() => {
       opaqueIdSchema.parse(parentId);
-      validateQuery(query);
+      assertStringPage(query);
       return store.list(kind, query, parentId);
     });
   }
@@ -76,7 +63,7 @@ export function pagingTransaction(
       get: (id) => guard.operation(() => store.get(kind, id)),
       list: (query) =>
         guard.operation(() => {
-          validateQuery(query);
+          assertStringPage(query);
           return store.list(kind, query);
         }),
       insert: (input) =>
@@ -94,33 +81,33 @@ export function pagingTransaction(
     "incidents",
     operationalIncidentSchema,
     async (value) => {
-      requireValue(await base.services.get(value.serviceId));
-      requireValue(await base.environments.get(value.environmentId));
+      required(await base.services.get(value.serviceId));
+      required(await base.environments.get(value.environmentId));
     },
   );
   const pages = repository("pages", operationalPageSchema, async (value) => {
-    const incident = requireValue(await incidents.get(value.incidentId));
+    const incident = required(await incidents.get(value.incidentId));
     if (incident.serviceId !== value.policy.serviceId)
       throw new PersistenceError("scope_violation");
     if (
       "deployment" in value.policy &&
       value.policy.deployment.mappedDeployerId !== null
     )
-      requireValue(
+      required(
         await base.responders.get(value.policy.deployment.mappedDeployerId),
       );
     if (value.revision !== 1 || value.state !== "open")
       throw new Error("Page must start open at revision one");
   });
   const steps = repository("steps", pageStepSchema, async (value) => {
-    requireValue(await pages.get(value.pageId));
+    required(await pages.get(value.pageId));
     const unique = [...new Set(value.recipientIds)];
     if (unique.length && base.responders.getMany) {
       const found = await base.responders.getMany(unique);
-      for (const recipient of unique) requireValue(found.get(recipient));
+      for (const recipient of unique) required(found.get(recipient));
     } else {
       for (const recipient of unique)
-        requireValue(await base.responders.get(recipient));
+        required(await base.responders.get(recipient));
     }
     insertedSteps.set(value.id, value);
   });
@@ -128,7 +115,7 @@ export function pagingTransaction(
     "deliveries",
     recipientDeliverySchema,
     async (value) => {
-      const step = requireValue(
+      const step = required(
         insertedSteps.get(value.stepId) ?? (await steps.get(value.stepId)),
       );
       if (
@@ -142,7 +129,7 @@ export function pagingTransaction(
     "attempts",
     deliveryAttemptSchema,
     async (value) => {
-      requireValue(await deliveries.get(value.deliveryId));
+      required(await deliveries.get(value.deliveryId));
       if (value.outcome !== "in_flight")
         throw new Error("Attempt must start in flight");
     },
@@ -151,8 +138,8 @@ export function pagingTransaction(
     "grants",
     acknowledgementGrantSchema,
     async (value) => {
-      const attempt = requireValue(await attempts.get(value.attemptId));
-      const delivery = requireValue(await deliveries.get(attempt.deliveryId));
+      const attempt = required(await attempts.get(value.attemptId));
+      const delivery = required(await deliveries.get(attempt.deliveryId));
       if (
         delivery.pageId !== value.pageId ||
         delivery.recipientId !== value.recipientId
@@ -169,10 +156,10 @@ export function pagingTransaction(
             enqueueForPage: (pageId: string) =>
               guard.operation(async () => {
                 opaqueIdSchema.parse(pageId);
-                const page = requireValue(
+                const page = required(
                   await store.get("pages", pageId, true),
                 );
-                const incident = requireValue(
+                const incident = required(
                   await incidents.get(page.incidentId),
                 );
                 if (page.state !== "open" || incident.resolvedAt !== null)
@@ -187,14 +174,14 @@ export function pagingTransaction(
       resolve: (id, pageId) =>
         guard.operation(async () => {
           if (!locked.has(pageId)) throw new Error("Page lock required");
-          const page = requireValue(await store.get("pages", pageId));
+          const page = required(await store.get("pages", pageId));
           if (
             page.incidentId !== id ||
             page.state !== "resolved" ||
             !page.resolvedAt
           )
             throw new Error("Resolved owning page required");
-          const previous = requireValue(await store.get("incidents", id, true));
+          const previous = required(await store.get("incidents", id, true));
           if (previous.resolvedAt !== null) {
             if (previous.resolvedAt !== page.resolvedAt)
               throw new Error("Incident resolution cannot change");
@@ -231,7 +218,7 @@ export function pagingTransaction(
           if (!previous || previous.revision !== expectedRevision) return false;
           validatePageReplacement(previous, value);
           if (value.acknowledgedBy)
-            requireValue(await base.responders.get(value.acknowledgedBy));
+            required(await base.responders.get(value.acknowledgedBy));
           await store.replace("pages", value);
           return true;
         }),
