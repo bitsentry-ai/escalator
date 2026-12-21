@@ -148,33 +148,68 @@ type TxBuilder<Tx> = (
   scope: WorkspaceId,
 ) => Tx;
 
-function runScoped<Tx, T>(
-  foundation: PostgresFoundationRepository,
-  options: ScopeOptions | undefined,
-  scope: WorkspaceId,
-  build: TxBuilder<Tx>,
-  work: (tx: Tx) => Promise<T>,
-): Promise<T> {
-  return foundation.withConnection(
-    scope,
-    (base, db, guard) => work(build(base, db, guard, scope)),
-    options,
-  );
+abstract class ScopedRepository<Tx> {
+  protected readonly foundation: PostgresFoundationRepository;
+  constructor(
+    protected readonly pool: Pool,
+    private readonly options: ScopeOptions | undefined,
+    private readonly build: TxBuilder<Tx>,
+  ) {
+    this.foundation = new PostgresFoundationRepository(pool);
+  }
+  transaction<T>(scope: WorkspaceId, work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.foundation.withConnection(
+      scope,
+      (base, db, guard) => work(this.build(base, db, guard, scope)),
+      this.options,
+    );
+  }
 }
 
-function runBoundedRule<Tx, T>(
-  pool: Pool,
-  scope: WorkspaceId,
-  build: TxBuilder<Tx>,
-  work: (tx: Tx) => Promise<T>,
-): Promise<T> {
-  return withBoundedRulePool(pool, (bounded) =>
-    new PostgresFoundationRepository(bounded).withConnection(
-      scope,
-      (base, db, guard) => work(build(base, db, guard, scope)),
-      boundedScope,
-    ),
-  );
+abstract class DeploymentScopedRepository<Tx> extends ScopedRepository<Tx> {
+  constructor(pool: Pool, build: TxBuilder<Tx>) {
+    super(pool, deploymentScope, build);
+  }
+  findTokenContext(hash: string) {
+    deploymentTokenSchema.shape.tokenHash.parse(hash);
+    return scopedTransaction(
+      this.pool,
+      "",
+      { statementTimeout: "5s", compatibility: "none" },
+      async (db) => {
+        await db.query("SELECT set_config('app.deployment_token_hash',$1,true)", [hash]);
+        const row = (
+          await db.query<{ workspace_id: string; target_id: string; id: string }>(
+            "SELECT workspace_id,target_id,id FROM escalator_deploy_grant WHERE token_hash=$1",
+            [hash],
+          )
+        ).rows[0];
+        return row
+          ? {
+              workspaceId: workspaceIdSchema.parse(row.workspace_id),
+              targetId: opaqueIdSchema.parse(row.target_id),
+              id: opaqueIdSchema.parse(row.id),
+            }
+          : undefined;
+      },
+    );
+  }
+}
+
+abstract class BoundedRuleRepository<Tx> {
+  constructor(
+    private readonly pool: Pool,
+    private readonly build: TxBuilder<Tx>,
+  ) {}
+  transaction<T>(scope: WorkspaceId, work: (tx: Tx) => Promise<T>): Promise<T> {
+    return withBoundedRulePool(this.pool, (bounded) =>
+      new PostgresFoundationRepository(bounded).withConnection(
+        scope,
+        (base, db, guard) => work(this.build(base, db, guard, scope)),
+        boundedScope,
+      ),
+    );
+  }
 }
 
 const buildDetectionTx = (
@@ -182,10 +217,10 @@ const buildDetectionTx = (
   db: PoolClient,
   guard: TransactionGuard,
   scope: WorkspaceId,
-  repositories: RepositoryConnections,
+  repos: RepositoryConnections,
 ) => {
   const configuration = configurationTransaction(
-    pagingTransaction(base, postgresPagingStore(db, scope, repositories), guard),
+    pagingTransaction(base, postgresPagingStore(db, scope, repos), guard),
     postgresConfigurationStore(db, scope),
     guard,
   );
@@ -205,158 +240,70 @@ const buildDeploymentWatchBase = (
   db: PoolClient,
   guard: TransactionGuard,
   scope: WorkspaceId,
-  repositories: RepositoryConnections,
+  repos: RepositoryConnections,
 ) => {
-  const paging = pagingTransaction(
-    base,
-    postgresPagingStore(db, scope, repositories),
-    guard,
-  );
-  const deployments = deploymentTransaction(
-    paging,
-    postgresDeploymentStore(db, scope),
-    guard,
-  );
+  const paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard);
+  const deployments = deploymentTransaction(paging, postgresDeploymentStore(db, scope), guard);
   return {
     paging,
     deployments,
     watch: withDeploymentWatches(
-      withDeploymentBaseline(
-        { ...paging, ...deployments },
-        postgresDeploymentBaselineStore(db, scope),
-        guard,
-      ),
-      postgresDeploymentWatchStore(db, scope, repositories),
+      withDeploymentBaseline({ ...paging, ...deployments }, postgresDeploymentBaselineStore(db, scope), guard),
+      postgresDeploymentWatchStore(db, scope, repos),
       guard,
     ),
   };
 };
 
-async function findDeploymentTokenContext(pool: Pool, hash: string) {
-  deploymentTokenSchema.shape.tokenHash.parse(hash);
-  return scopedTransaction(
-    pool,
-    "",
-    { statementTimeout: "5s", compatibility: "none" },
-    async (db) => {
-      await db.query("SELECT set_config('app.deployment_token_hash',$1,true)", [
-        hash,
-      ]);
-      const result = await db.query<{
-        workspace_id: string;
-        target_id: string;
-        id: string;
-      }>(
-        "SELECT workspace_id,target_id,id FROM escalator_deploy_grant WHERE token_hash=$1",
-        [hash],
-      );
-      const row = result.rows[0];
-      return row
-        ? {
-            workspaceId: workspaceIdSchema.parse(row.workspace_id),
-            targetId: opaqueIdSchema.parse(row.target_id),
-            id: opaqueIdSchema.parse(row.id),
-          }
-        : undefined;
-    },
-  );
-}
-
-export class PostgresPagingRepository implements PagingRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: PagingTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      undefined,
-      scope,
-      (base, db, guard) =>
-        pagingTransaction(
-          base,
-          postgresPagingStore(db, scope, this.repositoryConnections),
-          guard,
-        ),
-      work,
+export class PostgresPagingRepository
+  extends ScopedRepository<PagingTransaction>
+  implements PagingRepository
+{
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, undefined, (base, db, guard, scope) =>
+      pagingTransaction(base, postgresPagingStore(db, scope, repos), guard),
     );
   }
 }
 
-export class PostgresConfigurationRepository implements ConfigurationRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: ConfigurationTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      undefined,
-      scope,
-      (base, db, guard) =>
-        configurationTransaction(
-          pagingTransaction(
-            base,
-            postgresPagingStore(db, scope, this.repositoryConnections),
-            guard,
-          ),
-          postgresConfigurationStore(db, scope),
-          guard,
-        ),
-      work,
+export class PostgresConfigurationRepository
+  extends ScopedRepository<ConfigurationTransaction>
+  implements ConfigurationRepository
+{
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, undefined, (base, db, guard, scope) =>
+      configurationTransaction(
+        pagingTransaction(base, postgresPagingStore(db, scope, repos), guard),
+        postgresConfigurationStore(db, scope),
+        guard,
+      ),
     );
   }
 }
 
-export class PostgresSignalRepository implements SignalRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(private readonly pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: SignalTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        signalTransaction(base, postgresSignalStore(db, scope), guard),
-      work,
+export class PostgresSignalRepository
+  extends ScopedRepository<SignalTransaction>
+  implements SignalRepository
+{
+  constructor(pool: Pool) {
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      signalTransaction(base, postgresSignalStore(db, scope), guard),
     );
   }
-  async findTokenContext(hash: string) {
+  findTokenContext(hash: string) {
     signalTokenSchema.shape.tokenHash.parse(hash);
     return scopedTransaction(
       this.pool,
       "",
       { statementTimeout: "5s", lockTimeout: null, compatibility: "none" },
       async (db) => {
-        await db.query("SELECT set_config('app.signal_token_hash', $1, true)", [
-          hash,
-        ]);
-        const result = await db.query<{
-          workspace_id: string;
-          source_id: string;
-          id: string;
-        }>(
-          "SELECT workspace_id,source_id,id FROM escalator_signal_token WHERE token_hash=$1",
-          [hash],
-        );
-        const row = result.rows[0];
+        await db.query("SELECT set_config('app.signal_token_hash', $1, true)", [hash]);
+        const row = (
+          await db.query<{ workspace_id: string; source_id: string; id: string }>(
+            "SELECT workspace_id,source_id,id FROM escalator_signal_token WHERE token_hash=$1",
+            [hash],
+          )
+        ).rows[0];
         return row
           ? {
               workspaceId: workspaceIdSchema.parse(row.workspace_id),
@@ -369,119 +316,74 @@ export class PostgresSignalRepository implements SignalRepository {
   }
 }
 
-export class PostgresDetectionRepository implements DetectionRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: DetectionTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        buildDetectionTx(base, db, guard, scope, this.repositoryConnections)
-          .detection,
-      work,
+export class PostgresDetectionRepository
+  extends ScopedRepository<DetectionTransaction>
+  implements DetectionRepository
+{
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      buildDetectionTx(base, db, guard, scope, repos).detection,
     );
   }
 }
 
-export class PostgresProbeRepository implements ProbeRepository {
-  private readonly foundation: PostgresFoundationRepository;
+export class PostgresProbeRepository
+  extends ScopedRepository<ProbeTransaction>
+  implements ProbeRepository
+{
   constructor(pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: ProbeTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        probeTransaction(
-          signalTransaction(base, postgresSignalStore(db, scope), guard),
-          postgresProbeStore(db, scope),
-          guard,
-        ),
-      work,
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      probeTransaction(
+        signalTransaction(base, postgresSignalStore(db, scope), guard),
+        postgresProbeStore(db, scope),
+        guard,
+      ),
     );
   }
 }
 
-export class PostgresMetricsRepository implements MetricsRepository {
-  private readonly foundation: PostgresFoundationRepository;
+export class PostgresMetricsRepository
+  extends ScopedRepository<MetricsTransaction>
+  implements MetricsRepository
+{
   constructor(pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: MetricsTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        metricsTransaction(
-          signalTransaction(base, postgresSignalStore(db, scope), guard),
-          postgresMetricsStore(db, scope),
-          guard,
-        ),
-      work,
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      metricsTransaction(
+        signalTransaction(base, postgresSignalStore(db, scope), guard),
+        postgresMetricsStore(db, scope),
+        guard,
+      ),
     );
   }
 }
 
-export class PostgresHeartbeatRepository implements HeartbeatRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(private readonly pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: HeartbeatTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        heartbeatTransaction(
-          signalTransaction(base, postgresSignalStore(db, scope), guard),
-          postgresHeartbeatStore(db, scope),
-          guard,
-        ),
-      work,
+export class PostgresHeartbeatRepository
+  extends ScopedRepository<HeartbeatTransaction>
+  implements HeartbeatRepository
+{
+  constructor(pool: Pool) {
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      heartbeatTransaction(
+        signalTransaction(base, postgresSignalStore(db, scope), guard),
+        postgresHeartbeatStore(db, scope),
+        guard,
+      ),
     );
   }
-  async findGrantContext(hash: string) {
+  findGrantContext(hash: string) {
     heartbeatGrantSchema.shape.tokenHash.parse(hash);
     return scopedTransaction(
       this.pool,
       "",
       { statementTimeout: "5s", lockTimeout: null, compatibility: "none" },
       async (db) => {
-        await db.query(
-          "SELECT set_config('app.heartbeat_token_hash', $1, true)",
-          [hash],
-        );
-        const result = await db.query<{
-          workspace_id: string;
-          probe_id: string;
-        }>(
-          "SELECT workspace_id,probe_id FROM escalator_heartbeat_grant WHERE token_hash=$1",
-          [hash],
-        );
-        const row = result.rows[0];
+        await db.query("SELECT set_config('app.heartbeat_token_hash', $1, true)", [hash]);
+        const row = (
+          await db.query<{ workspace_id: string; probe_id: string }>(
+            "SELECT workspace_id,probe_id FROM escalator_heartbeat_grant WHERE token_hash=$1",
+            [hash],
+          )
+        ).rows[0];
         return row
           ? {
               workspaceId: workspaceIdSchema.parse(row.workspace_id),
@@ -493,198 +395,91 @@ export class PostgresHeartbeatRepository implements HeartbeatRepository {
   }
 }
 
-export class PostgresDeploymentRepository implements DeploymentRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(private readonly pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
+export class PostgresDeploymentRepository
+  extends DeploymentScopedRepository<DeploymentTransaction>
+  implements DeploymentRepository
+{
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) =>
+      deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
+    );
   }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: DeploymentTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) =>
+}
+
+export class PostgresCoverageRepository
+  extends DeploymentScopedRepository<CoverageTransaction>
+  implements CoverageRepository
+{
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) =>
+      coverageTransaction(
         deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
-      work,
+        postgresCoverageStore(db, scope),
+        guard,
+      ),
     );
   }
 }
 
-export class PostgresCoverageRepository implements CoverageRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(private readonly pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: CoverageTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) =>
-        coverageTransaction(
-          deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
-          postgresCoverageStore(db, scope),
-          guard,
-        ),
-      run,
-    );
-  }
-}
-
-export class PostgresDeploymentBaselineRepository implements DeploymentRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(private readonly pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: BaselineTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) =>
-        withDeploymentBaseline(
-          deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
-          postgresDeploymentBaselineStore(db, scope),
-          guard,
-        ),
-      run,
+export class PostgresDeploymentBaselineRepository
+  extends DeploymentScopedRepository<BaselineTransaction>
+  implements DeploymentRepository
+{
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) =>
+      withDeploymentBaseline(
+        deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
+        postgresDeploymentBaselineStore(db, scope),
+        guard,
+      ),
     );
   }
 }
 
 export class PostgresDeploymentRuntimeRepository
+  extends DeploymentScopedRepository<CoverageTransaction & StuckDeploymentTransaction>
   implements CoverageRepository, StuckDeploymentRepository
 {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    private readonly pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, (base, db, guard, scope) => {
+      const paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard);
+      const coverage = coverageTransaction(
+        deploymentTransaction(paging, postgresDeploymentStore(db, scope), guard),
+        postgresCoverageStore(db, scope),
+        guard,
+      );
+      return withDeploymentTimeout({ ...paging, ...coverage }, guard);
+    });
   }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: CoverageTransaction & StuckDeploymentTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) => {
-        const paging = pagingTransaction(
-          base,
-          postgresPagingStore(db, scope, this.repositoryConnections),
-          guard,
-        );
-        const coverage = coverageTransaction(
-          deploymentTransaction(
-            paging,
-            postgresDeploymentStore(db, scope),
-            guard,
-          ),
-          postgresCoverageStore(db, scope),
-          guard,
-        );
-        return withDeploymentTimeout({ ...paging, ...coverage }, guard);
-      },
-      run,
+}
+
+export class PostgresDeploymentWatchRepository
+  extends DeploymentScopedRepository<DeploymentWatchTransaction & PagingTransaction>
+  implements DeploymentWatchRepository
+{
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, (base, db, guard, scope) =>
+      buildDeploymentWatchBase(base, db, guard, scope, repos).watch,
     );
   }
 }
 
-export class PostgresDeploymentWatchRepository implements DeploymentWatchRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    private readonly pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: DeploymentWatchTransaction & PagingTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) =>
-        buildDeploymentWatchBase(
-          base,
-          db,
-          guard,
-          scope,
-          this.repositoryConnections,
-        ).watch,
-      run,
-    );
-  }
-}
-
-export class PostgresWatchCadenceRepository implements WatchCadenceRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    private readonly pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: WatchCadenceTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) => {
-        const { watch } = buildDeploymentWatchBase(
-          base,
-          db,
-          guard,
-          scope,
-          this.repositoryConnections,
-        );
-        const probes = probeTransaction(
+export class PostgresWatchCadenceRepository
+  extends DeploymentScopedRepository<WatchCadenceTransaction>
+  implements WatchCadenceRepository
+{
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, (base, db, guard, scope) =>
+      withWatchCadence(
+        buildDeploymentWatchBase(base, db, guard, scope, repos).watch,
+        probeTransaction(
           signalTransaction(base, postgresSignalStore(db, scope), guard),
           postgresProbeStore(db, scope),
           guard,
-        );
-        return withWatchCadence(
-          watch,
-          probes,
-          postgresWatchCadenceStore(db, scope),
-          guard,
-        );
-      },
-      run,
+        ),
+        postgresWatchCadenceStore(db, scope),
+        guard,
+      ),
     );
   }
 }
@@ -695,148 +490,60 @@ type WatchRuntimeTx = CoverageTransaction &
   WatchCadenceTransaction;
 
 export class PostgresDeploymentWatchRuntimeRepository
+  extends DeploymentScopedRepository<WatchRuntimeTx>
   implements
     CoverageRepository,
     StuckDeploymentRepository,
     WatchRuntimeRepository,
     WatchCadenceRepository
 {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    private readonly pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  findTokenContext(hash: string) {
-    return findDeploymentTokenContext(this.pool, hash);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: WatchRuntimeTx) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      deploymentScope,
-      scope,
-      (base, db, guard) => {
-        const paging = pagingTransaction(
-          base,
-          postgresPagingStore(db, scope, this.repositoryConnections),
-          guard,
-        );
-        const configuration = configurationTransaction(
-          paging,
-          postgresConfigurationStore(db, scope),
-          guard,
-        );
-        const signals = signalTransaction(
-          base,
-          postgresSignalStore(db, scope),
-          guard,
-        );
-        const detection = detectionTransaction(
-          { ...configuration, ...signals },
-          postgresDetectionStore(db, scope),
-          guard,
-        );
-        const coverage = coverageTransaction(
-          deploymentTransaction(
-            paging,
-            postgresDeploymentStore(db, scope),
-            guard,
-          ),
-          postgresCoverageStore(db, scope),
-          guard,
-        );
-        const watch = withDeploymentWatches(
-          withDeploymentBaseline(
-            { ...paging, ...coverage },
-            postgresDeploymentBaselineStore(db, scope),
-            guard,
-          ),
-          postgresDeploymentWatchStore(db, scope, this.repositoryConnections),
-          guard,
-        );
-        const durable = withDeploymentTimeout(
-          withDeploymentWatchJobs(watch, guard),
-          guard,
-        );
-        const probes = probeTransaction(
-          signals,
-          postgresProbeStore(db, scope),
-          guard,
-        );
-        const cadence = withWatchCadence(
-          durable,
-          probes,
-          postgresWatchCadenceStore(db, scope),
-          guard,
-        );
-        return {
-          ...cadence,
-          watchIncidents: watchIncidentCorrelation(detection, guard),
-          watchEvidence: {
-            read: (entry, record, baseline) =>
-              guard.operation(async () => {
-                const projection = await readPostgresWatchEvidence(
-                  db,
-                  scope,
-                  entry,
-                  record,
-                  baseline,
-                );
-                const overlaps = await readPostgresWatchOverlaps(
-                  db,
-                  scope,
-                  record,
-                  projection.capturedAt,
-                );
-                return {
-                  ...evaluateWatchProjection(
-                    entry,
-                    record,
-                    baseline,
-                    projection,
-                  ),
-                  ...overlaps,
-                };
-              }),
-          },
-        };
-      },
-      run,
-    );
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, (base, db, guard, scope) => {
+      const paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard);
+      const { signals, detection } = buildDetectionTx(base, db, guard, scope, repos);
+      const coverage = coverageTransaction(
+        deploymentTransaction(paging, postgresDeploymentStore(db, scope), guard),
+        postgresCoverageStore(db, scope),
+        guard,
+      );
+      const watch = withDeploymentWatches(
+        withDeploymentBaseline({ ...paging, ...coverage }, postgresDeploymentBaselineStore(db, scope), guard),
+        postgresDeploymentWatchStore(db, scope, repos),
+        guard,
+      );
+      const cadence = withWatchCadence(
+        withDeploymentTimeout(withDeploymentWatchJobs(watch, guard), guard),
+        probeTransaction(signals, postgresProbeStore(db, scope), guard),
+        postgresWatchCadenceStore(db, scope),
+        guard,
+      );
+      return {
+        ...cadence,
+        watchIncidents: watchIncidentCorrelation(detection, guard),
+        watchEvidence: {
+          read: (entry, record, baseline) =>
+            guard.operation(async () => {
+              const projection = await readPostgresWatchEvidence(db, scope, entry, record, baseline);
+              const overlaps = await readPostgresWatchOverlaps(db, scope, record, projection.capturedAt);
+              return { ...evaluateWatchProjection(entry, record, baseline, projection), ...overlaps };
+            }),
+        },
+      };
+    });
   }
 }
 
-export class PostgresInvestigationSettingsRepository implements InvestigationSettingsRepository {
-  private readonly foundation: PostgresFoundationRepository;
-  constructor(
-    pool: Pool,
-    private readonly repositoryConnections = new RepositoryConnections(),
-  ) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: InvestigationSettingsTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        investigationSettingsTransaction(
-          base,
-          postgresInvestigationSettingsStore(
-            db,
-            scope,
-            this.repositoryConnections,
-          ),
-          guard,
-        ),
-      work,
+export class PostgresInvestigationSettingsRepository
+  extends ScopedRepository<InvestigationSettingsTransaction>
+  implements InvestigationSettingsRepository
+{
+  constructor(pool: Pool, repos = new RepositoryConnections()) {
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      investigationSettingsTransaction(
+        base,
+        postgresInvestigationSettingsStore(db, scope, repos),
+        guard,
+      ),
     );
   }
 }
@@ -865,135 +572,87 @@ export class PostgresReplayCoverageRepository implements ReplayCoverageRepositor
   }
 }
 
-export class PostgresRetentionPolicyRepository implements RetentionPolicyRepository {
-  private readonly foundation: PostgresFoundationRepository;
+export class PostgresRetentionPolicyRepository
+  extends ScopedRepository<RetentionPolicyTransaction>
+  implements RetentionPolicyRepository
+{
   constructor(pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: RetentionPolicyTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        retentionPolicyTransaction(
-          base,
-          {
-            get: async () => {
-              const { rows } = await db.query<{
-                days: number;
-                maxBytes: string;
-                version: string;
-                updatedAt: Date;
-              }>(
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      retentionPolicyTransaction(
+        base,
+        {
+          get: async () => {
+            const row = (
+              await db.query<{ days: number; maxBytes: string; version: string; updatedAt: Date }>(
                 'SELECT days,max_bytes AS "maxBytes",version,updated_at AS "updatedAt" FROM escalator_retention_policy WHERE workspace_id=$1',
                 [scope],
-              );
-              const row = rows[0];
-              return row
-                ? replayRetentionPolicySchema.parse({
-                    workspaceId: scope,
-                    days: row.days,
-                    maxBytes: Number(row.maxBytes),
-                    version: Number(row.version),
-                    updatedAt: row.updatedAt.toISOString(),
-                  })
-                : undefined;
-            },
-            put: async (policy, expected) => {
-              const locked = await db.query(
-                "SELECT workspace_id FROM escalator_replay_usage WHERE workspace_id=$1 FOR UPDATE",
-                [scope],
-              );
-              if (locked.rowCount !== 1)
-                throw new Error("Replay accounting row unavailable");
-              const values = [
-                scope,
-                policy.days,
-                BigInt(policy.maxBytes),
-                BigInt(policy.version),
-                policy.updatedAt,
-              ];
-              const result =
-                expected === null
-                  ? await db.query(
-                      "INSERT INTO escalator_retention_policy(workspace_id,days,max_bytes,version,updated_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id) DO NOTHING",
-                      values,
-                    )
-                  : await db.query(
-                      "UPDATE escalator_retention_policy SET days=$2,max_bytes=$3,version=$4,updated_at=$5 WHERE workspace_id=$1 AND version=$6",
-                      [...values, BigInt(expected)],
-                    );
-              return result.rowCount === 1;
-            },
+              )
+            ).rows[0];
+            return row
+              ? replayRetentionPolicySchema.parse({
+                  workspaceId: scope,
+                  days: row.days,
+                  maxBytes: Number(row.maxBytes),
+                  version: Number(row.version),
+                  updatedAt: row.updatedAt.toISOString(),
+                })
+              : undefined;
           },
-          guard,
-        ),
-      work,
+          put: async (policy, expected) => {
+            const locked = await db.query(
+              "SELECT workspace_id FROM escalator_replay_usage WHERE workspace_id=$1 FOR UPDATE",
+              [scope],
+            );
+            if (locked.rowCount !== 1) throw new Error("Replay accounting row unavailable");
+            const values = [scope, policy.days, BigInt(policy.maxBytes), BigInt(policy.version), policy.updatedAt];
+            const result =
+              expected === null
+                ? await db.query(
+                    "INSERT INTO escalator_retention_policy(workspace_id,days,max_bytes,version,updated_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id) DO NOTHING",
+                    values,
+                  )
+                : await db.query(
+                    "UPDATE escalator_retention_policy SET days=$2,max_bytes=$3,version=$4,updated_at=$5 WHERE workspace_id=$1 AND version=$6",
+                    [...values, BigInt(expected)],
+                  );
+            return result.rowCount === 1;
+          },
+        },
+        guard,
+      ),
     );
   }
 }
 
-export class PostgresRuleLabelRepository implements IncidentLabelRepository {
-  private readonly foundation: PostgresFoundationRepository;
+export class PostgresRuleLabelRepository
+  extends ScopedRepository<IncidentLabelTransaction>
+  implements IncidentLabelRepository
+{
   constructor(pool: Pool) {
-    this.foundation = new PostgresFoundationRepository(pool);
-  }
-  transaction<T>(
-    scope: WorkspaceId,
-    run: (tx: IncidentLabelTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runScoped(
-      this.foundation,
-      boundedScope,
-      scope,
-      (base, db, guard) =>
-        withIncidentLabels(
-          base,
-          postgresRuleLabelStore(db, scope),
-          guard,
-          randomUUID,
-        ),
-      run,
+    super(pool, boundedScope, (base, db, guard, scope) =>
+      withIncidentLabels(base, postgresRuleLabelStore(db, scope), guard, randomUUID),
     );
   }
 }
 
-export class PostgresRuleResultsRepository implements RuleResultsRepository {
-  constructor(private readonly pool: Pool) {}
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: RuleResultsTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runBoundedRule(
-      this.pool,
-      scope,
-      (base, db, guard) =>
-        withRuleResults(base, postgresRuleResultsStore(db, scope), guard),
-      work,
+export class PostgresRuleResultsRepository
+  extends BoundedRuleRepository<RuleResultsTransaction>
+  implements RuleResultsRepository
+{
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) =>
+      withRuleResults(base, postgresRuleResultsStore(db, scope), guard),
     );
   }
 }
 
-export class PostgresRuleCatalogReadRepository implements RuleCatalogReadRepository {
-  constructor(private readonly pool: Pool) {}
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: RuleCatalogReadTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runBoundedRule(
-      this.pool,
-      scope,
-      (base, db, guard) =>
-        withRuleCatalogRead(
-          base,
-          postgresRuleCatalogReadStore(db, scope),
-          guard,
-        ),
-      work,
+export class PostgresRuleCatalogReadRepository
+  extends BoundedRuleRepository<RuleCatalogReadTransaction>
+  implements RuleCatalogReadRepository
+{
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) =>
+      withRuleCatalogRead(base, postgresRuleCatalogReadStore(db, scope), guard),
     );
   }
 }
@@ -1019,116 +678,82 @@ export class PostgresRuleHistoryRepository implements RuleHistoryRepository {
 }
 
 export class PostgresRuleReplayRepository
-  implements
-    RuleReplayRepository,
-    RuleReplayCaptureRepository,
-    RuleBacktestRepository
+  extends BoundedRuleRepository<RuleReplayCaptureTransaction & RuleBacktestTransaction>
+  implements RuleReplayRepository, RuleReplayCaptureRepository, RuleBacktestRepository
 {
-  constructor(private readonly pool: Pool) {}
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (
-      tx: RuleReplayCaptureTransaction & RuleBacktestTransaction,
-    ) => Promise<T>,
-  ): Promise<T> {
-    return runBoundedRule(
-      this.pool,
-      scope,
-      (base, db, guard) =>
-        withRuleBacktests(
-          withRuleReplayCapture(
-            withRuleReplay(base, postgresRuleReplayStore(db, scope), guard),
-            postgresRuleReplayCaptureStore(db, scope),
-            guard,
-          ),
-          postgresRuleBacktestStore(db, scope),
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) =>
+      withRuleBacktests(
+        withRuleReplayCapture(
+          withRuleReplay(base, postgresRuleReplayStore(db, scope), guard),
+          postgresRuleReplayCaptureStore(db, scope),
           guard,
         ),
-      work,
+        postgresRuleBacktestStore(db, scope),
+        guard,
+      ),
     );
   }
 }
 
-export class PostgresRuleCatalogRepository implements RuleCatalogRepository {
-  constructor(private readonly pool: Pool) {}
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: RuleCatalogTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runBoundedRule(
-      this.pool,
-      scope,
-      (base, db, guard) => {
-        const authorized = {
-          ...base,
-          responders: {
-            ...base.responders,
-            get: (id: Parameters<typeof base.responders.get>[0]) =>
-              guard.operation(async () => {
-                const rows = await db.query(
-                  "SELECT id FROM escalator_responder WHERE workspace_id=$1 AND id=$2 FOR SHARE",
-                  [scope, id],
-                );
-                return rows.rowCount === 1
-                  ? base.responders.get(id)
-                  : undefined;
-              }),
-          },
-        };
-        const policy = postgresRulePolicyStore(db, scope, true);
-        return withRuleCatalog(
-          authorized,
-          postgresRuleCatalogStore(db, scope, {
-            lockDefinition: (version) => policy.lock({ version }),
-            evidence: postgresRuleReviewEvidence(db, scope, authorized),
-          }),
-          guard,
-        );
-      },
-      work,
-    );
+export class PostgresRuleCatalogRepository
+  extends BoundedRuleRepository<RuleCatalogTransaction>
+  implements RuleCatalogRepository
+{
+  constructor(pool: Pool) {
+    super(pool, (base, db, guard, scope) => {
+      const authorized = {
+        ...base,
+        responders: {
+          ...base.responders,
+          get: (id: Parameters<typeof base.responders.get>[0]) =>
+            guard.operation(async () => {
+              const rows = await db.query(
+                "SELECT id FROM escalator_responder WHERE workspace_id=$1 AND id=$2 FOR SHARE",
+                [scope, id],
+              );
+              return rows.rowCount === 1 ? base.responders.get(id) : undefined;
+            }),
+        },
+      };
+      const policy = postgresRulePolicyStore(db, scope, true);
+      return withRuleCatalog(
+        authorized,
+        postgresRuleCatalogStore(db, scope, {
+          lockDefinition: (version) => policy.lock({ version }),
+          evidence: postgresRuleReviewEvidence(db, scope, authorized),
+        }),
+        guard,
+      );
+    });
   }
 }
 
-export class PostgresRuleLiveRepository implements RuleLiveRepository {
+export class PostgresRuleLiveRepository
+  extends BoundedRuleRepository<RuleLiveTransaction>
+  implements RuleLiveRepository
+{
   constructor(
-    private readonly pool: Pool,
-    private readonly policy: (
-      db: PoolClient,
-      scope: WorkspaceId,
-    ) => PostgresRulePolicyStore,
-    private readonly repositories = new RepositoryConnections(),
-  ) {}
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: RuleLiveTransaction) => Promise<T>,
-  ): Promise<T> {
-    return runBoundedRule(
-      this.pool,
-      scope,
-      (base, db, guard) =>
-        withLiveRules(
-          buildDetectionTx(base, db, guard, scope, this.repositories).detection,
-          postgresRuleLiveStore(db, scope, this.policy(db, scope)),
-          guard,
-        ),
-      work,
+    pool: Pool,
+    policy: (db: PoolClient, scope: WorkspaceId) => PostgresRulePolicyStore,
+    repos = new RepositoryConnections(),
+  ) {
+    super(pool, (base, db, guard, scope) =>
+      withLiveRules(
+        buildDetectionTx(base, db, guard, scope, repos).detection,
+        postgresRuleLiveStore(db, scope, policy(db, scope)),
+        guard,
+      ),
     );
   }
 }
 
 export class PostgresRuleProposalRepository implements RuleProposalRepository {
   constructor(private readonly pool: Pool) {}
-  transaction<T>(
-    scope: WorkspaceId,
-    work: (tx: RuleProposalTransaction) => Promise<T>,
-  ): Promise<T> {
+  transaction<T>(scope: WorkspaceId, work: (tx: RuleProposalTransaction) => Promise<T>): Promise<T> {
     return this.withConnection(scope, (tx) => work(tx));
   }
-  withConnection<T>(
-    scope: WorkspaceId,
-    work: (tx: RuleProposalTransaction, db: PoolClient) => Promise<T>,
-  ): Promise<T> {
+  withConnection<T>(scope: WorkspaceId, work: (tx: RuleProposalTransaction, db: PoolClient) => Promise<T>): Promise<T> {
     const fence = new RuleProposalLeaseFence();
     return withBoundedRulePool(
       this.pool,
@@ -1136,27 +761,12 @@ export class PostgresRuleProposalRepository implements RuleProposalRepository {
         new PostgresFoundationRepository(bounded).withConnection(
           scope,
           async (base, db, guard) => {
-            const proposal = postgresRuleProposalStore(
-              db,
-              scope,
-              base.work,
-              fence,
-            );
-            const evaluation = postgresProposalWorkFence(
-              db,
-              scope,
-              base.work,
-              fence,
-              guard,
-            );
+            const proposal = postgresRuleProposalStore(db, scope, base.work, fence);
+            const evaluation = postgresProposalWorkFence(db, scope, base.work, fence, guard);
             const tx = withRuleProposals(
               withRuleBacktests(
                 withRuleReplayCapture(
-                  withRuleReplay(
-                    { ...base, work: evaluation.writer },
-                    postgresRuleReplayStore(db, scope),
-                    guard,
-                  ),
+                  withRuleReplay({ ...base, work: evaluation.writer }, postgresRuleReplayStore(db, scope), guard),
                   postgresRuleReplayCaptureStore(db, scope),
                   guard,
                 ),
