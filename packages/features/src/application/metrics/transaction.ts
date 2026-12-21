@@ -108,6 +108,10 @@ export function metricsTransaction(
           await store.lockCapacity();
           capacityLocked = true;
         }),
+      capacitySummary: (excludeId) =>
+        guard.operation(() =>
+          store.capacitySummary(opaqueIdSchema.parse(excludeId)),
+        ),
       get: (id) => guard.operation(() => store.get(opaqueIdSchema.parse(id))),
       lock: (id) =>
         guard.operation(async () => {

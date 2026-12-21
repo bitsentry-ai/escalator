@@ -3,10 +3,12 @@ import type { WorkspaceId } from "../../contracts/identity.js";
 import type { Page, PageRequest } from "../ports/persistence.js";
 import type { SignalTransaction } from "../signals/ports.js";
 import type { ProbeSchedule } from "./schedule.js";
+import type { CapacitySummary } from "./monitor-limits.js";
 export interface ProbeTransaction extends SignalTransaction {
   probes: {
     /** Acquire before source/probe locks when counting and changing configured capacity. */
     lockCapacity(): Promise<void>;
+    capacitySummary(excludeId: string): Promise<CapacitySummary>;
     get(id: string): Promise<Probe | undefined>;
     /** Locks the probe row and requires its source to exist. All mutable execution state requires this lock. */
     lock(id: string): Promise<Probe | undefined>;
@@ -32,6 +34,7 @@ export interface ProbeRepository {
 /** Every method uses the surrounding physical transaction and its scoped connection. */
 export interface ProbeRecordStore {
   lockCapacity(): Promise<void>;
+  capacitySummary(excludeId: string): Promise<CapacitySummary>;
   get(id: string, lock?: boolean): Promise<Probe | undefined>;
   list(page: PageRequest): Promise<Page<Probe>>;
   put(value: Probe, expectedVersion: number | null): Promise<boolean>;

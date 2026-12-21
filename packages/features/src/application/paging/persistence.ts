@@ -14,6 +14,14 @@ import type {
   FoundationTransaction,
 } from "../ports/persistence.js";
 
+export interface DeliveryAttemptsCursor {
+  deliveryId: string;
+  id: string;
+}
+export interface DeliveryAttemptsBatchPage {
+  items: DeliveryAttempt[];
+  next: DeliveryAttemptsCursor | null;
+}
 export interface PagingTransaction extends FoundationTransaction {
   /** Host joins first-page investigation intent writes to this transaction; no network I/O. */
   investigations?: { enqueueForPage(pageId: string): Promise<void> };
@@ -44,6 +52,10 @@ export interface PagingTransaction extends FoundationTransaction {
       deliveryId: string,
       query: PageRequest,
     ): Promise<Page<DeliveryAttempt>>;
+    forDeliveries?(
+      deliveryIds: readonly string[],
+      query: { limit: number; after?: DeliveryAttemptsCursor },
+    ): Promise<DeliveryAttemptsBatchPage>;
     /** First result for this attempt wins. Acknowledging a page does not discard an in-flight result.
      * The claim token must match the persisted attempt, not a caller's current outbox lease.
      * A later attempt has a different ID, so a late result cannot overwrite it.

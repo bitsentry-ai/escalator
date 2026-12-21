@@ -148,6 +148,24 @@ export function postgresConfigurationStore(
       );
       return result.rows.map((row) => ({ ...row.data, workspaceId: scope }));
     },
+    async routingContactsFor(ids) {
+      const unique = [...new Set(ids)];
+      const grouped = new Map<string, unknown[]>();
+      if (!unique.length) return grouped;
+      const result = await connection.query<{
+        responder_id: string;
+        data: Record<string, unknown>;
+      }>(
+        "SELECT responder_id, data FROM escalator_contact WHERE workspace_id=$1 AND responder_id = ANY($2::text[]) ORDER BY responder_id, id",
+        [scope, unique],
+      );
+      for (const row of result.rows) {
+        const list = grouped.get(row.responder_id) ?? [];
+        list.push({ ...row.data, workspaceId: scope });
+        grouped.set(row.responder_id, list);
+      }
+      return grouped;
+    },
     async contactCount(id) {
       await connection.query(
         "SELECT id FROM escalator_responder WHERE workspace_id=$1 AND id=$2 FOR UPDATE",

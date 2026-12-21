@@ -7,6 +7,7 @@ import {
   operationalPageSchema,
   pageStepSchema,
   recipientDeliverySchema,
+  type PageStep,
 } from "../../contracts/index.js";
 import {
   PersistenceError,
@@ -33,7 +34,14 @@ export function pagingTransaction(
   guard: TransactionGuard,
 ): PagingTransaction {
   const locked = new Set<string>();
+  const insertedSteps = new Map<string, PageStep>();
+  let workspaceVerified = false;
   const scope = base.workspaceId;
+  async function ensureWorkspace(): Promise<void> {
+    if (workspaceVerified) return;
+    requireValue(await base.workspace.get());
+    workspaceVerified = true;
+  }
   function requireValue<T>(value: T | undefined): T {
     if (value === undefined) throw new PersistenceError("not_found");
     return value;
@@ -76,7 +84,7 @@ export function pagingTransaction(
           const value = schema.parse(input);
           if (value.workspaceId !== scope)
             throw new PersistenceError("scope_violation");
-          requireValue(await base.workspace.get());
+          await ensureWorkspace();
           await references(value);
           await store.insert(kind, value);
         }),
@@ -106,14 +114,23 @@ export function pagingTransaction(
   });
   const steps = repository("steps", pageStepSchema, async (value) => {
     requireValue(await pages.get(value.pageId));
-    for (const recipient of value.recipientIds)
-      requireValue(await base.responders.get(recipient));
+    const unique = [...new Set(value.recipientIds)];
+    if (unique.length && base.responders.getMany) {
+      const found = await base.responders.getMany(unique);
+      for (const recipient of unique) requireValue(found.get(recipient));
+    } else {
+      for (const recipient of unique)
+        requireValue(await base.responders.get(recipient));
+    }
+    insertedSteps.set(value.id, value);
   });
   const deliveries = repository(
     "deliveries",
     recipientDeliverySchema,
     async (value) => {
-      const step = requireValue(await steps.get(value.stepId));
+      const step = requireValue(
+        insertedSteps.get(value.stepId) ?? (await steps.get(value.stepId)),
+      );
       if (
         step.pageId !== value.pageId ||
         !step.recipientIds.includes(value.recipientId)
@@ -222,6 +239,24 @@ export function pagingTransaction(
     attempts: {
       ...attempts,
       forDelivery: (id, query) => forParent("attempts", id, query),
+      forDeliveries: (deliveryIds, query) =>
+        guard.operation(() => {
+          if (
+            deliveryIds.length > 100 ||
+            !Number.isInteger(query.limit) ||
+            query.limit < 1 ||
+            query.limit > 1000
+          )
+            throw new PersistenceError("invalid_page");
+          for (const id of deliveryIds) opaqueIdSchema.parse(id);
+          if (query.after) {
+            opaqueIdSchema.parse(query.after.deliveryId);
+            opaqueIdSchema.parse(query.after.id);
+          }
+          if (!deliveryIds.length)
+            return Promise.resolve({ items: [], next: null });
+          return store.listAttemptsForDeliveries(deliveryIds, query);
+        }),
       finish: (input) =>
         guard.operation(async () => {
           const value = deliveryAttemptSchema.parse(input);

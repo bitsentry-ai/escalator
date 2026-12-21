@@ -137,6 +137,34 @@ export function postgresPagingStore(
         next: rows.length > query.limit ? rows[query.limit - 1].id : null,
       };
     },
+    async listAttemptsForDeliveries(deliveryIds, query) {
+      const unique = [...new Set(deliveryIds)];
+      if (!unique.length) return { items: [], next: null };
+      const result = await connection.query<{ data: unknown }>(
+        `SELECT data FROM escalator_delivery_attempt
+         WHERE workspace_id=$1 AND delivery_id = ANY($2::text[])
+           AND ($3::text IS NULL OR (delivery_id, id) > ($3::text, $4::text))
+         ORDER BY delivery_id, id
+         LIMIT $5`,
+        [
+          scope,
+          unique,
+          query.after?.deliveryId ?? null,
+          query.after?.id ?? null,
+          query.limit + 1,
+        ],
+      );
+      const rows = result.rows.map((row) => parse("attempts", row.data));
+      const items = rows.slice(0, query.limit);
+      const last = items[items.length - 1];
+      return {
+        items,
+        next:
+          rows.length > query.limit && last
+            ? { deliveryId: last.deliveryId, id: last.id }
+            : null,
+      };
+    },
     async insert(kind, value) {
       const data = Object.fromEntries(
         Object.entries(value).filter(([key]) => key !== "workspaceId"),

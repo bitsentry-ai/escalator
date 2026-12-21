@@ -104,3 +104,48 @@ test(
     }
   },
 );
+
+test(
+  "capacitySummary computes exact numeric units, excludes candidate, and fails on corrupt rows",
+  options,
+  async () => {
+    const fixture = await create();
+    try {
+      const repository = new PostgresProbeRepository(fixture.app);
+      const scope = workspaceIdSchema.parse("probe_cap");
+      await repository.transaction(scope, async (tx) => {
+        await seedProbeFixture(tx);
+        const included = await tx.probes.capacitySummary("other");
+        assert.deepEqual(included, {
+          count: 1,
+          active: 1,
+          units: Math.ceil(1000 / 60),
+        });
+        const excluded = await tx.probes.capacitySummary("probe");
+        assert.deepEqual(excluded, { count: 0, active: 0, units: 0 });
+      });
+      const conn = await fixture.app.connect();
+      try {
+        await conn.query("BEGIN");
+        await conn.query("SELECT set_config('app.workspace_id',$1,true)", [
+          scope,
+        ]);
+        await conn.query(
+          "UPDATE escalator_probe SET version = version + 1, data = jsonb_set(jsonb_set(data, '{version}', to_jsonb(version + 1)), '{intervalSeconds}', '0'::jsonb) WHERE workspace_id=$1 AND id='probe'",
+          [scope],
+        );
+        await conn.query("COMMIT");
+      } finally {
+        conn.release();
+      }
+      await assert.rejects(
+        repository.transaction(scope, (tx) =>
+          tx.probes.capacitySummary("other"),
+        ),
+        /Invalid probe capacity row/,
+      );
+    } finally {
+      await fixture.dispose();
+    }
+  },
+);

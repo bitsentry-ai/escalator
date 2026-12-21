@@ -7,6 +7,7 @@ import type {
 } from "../../contracts/metric-records.js";
 import type { Page, PageRequest } from "../ports/persistence.js";
 import type { SignalTransaction } from "../signals/ports.js";
+import type { CapacitySummary } from "../probes/monitor-limits.js";
 export interface MetricWindow {
   monitorId: string;
   monitorVersion: number;
@@ -18,6 +19,7 @@ export interface MetricWindow {
 export interface MetricsTransaction extends SignalTransaction {
   metrics: {
     lockCapacity(): Promise<void>;
+    capacitySummary(excludeId: string): Promise<CapacitySummary>;
     get(id: string): Promise<MetricMonitor | undefined>;
     /** Locks the monitor and requires its source; a caller locks the source first and the work claim after. */
     lock(id: string): Promise<MetricMonitor | undefined>;
@@ -45,6 +47,7 @@ export interface MetricsRepository {
 }
 export interface MetricsRecordStore {
   lockCapacity(): Promise<void>;
+  capacitySummary(excludeId: string): Promise<CapacitySummary>;
   get(id: string, lock?: boolean): Promise<MetricMonitor | undefined>;
   list(page: PageRequest): Promise<Page<MetricMonitor>>;
   /** A successful CAS also inserts an immutable configuration-version snapshot. */

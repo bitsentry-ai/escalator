@@ -49,13 +49,23 @@ export class PostgresWorkStore implements DurableWorkStore {
         // A stable clock and separate branches let the pending scan stop at the due_at bound.
         (
           await client.query<WorkDue>(
-            `SELECT kind, LEAST(count(*), $3)::integer AS count FROM (
-              SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
-                AND state = 'pending' AND due_at <= statement_timestamp()
-              UNION ALL
-              SELECT kind FROM ${relation} WHERE workspace_id = $1 AND kind = ANY($2::text[])
-                AND state = 'running' AND lease_expires_at <= statement_timestamp()
-            ) AS due GROUP BY kind ORDER BY kind`,
+            `SELECT k.kind, LEAST(c.cnt, $3)::integer AS count
+            FROM (SELECT DISTINCT kind FROM unnest($2::text[]) AS kind) AS k
+            CROSS JOIN LATERAL (
+              SELECT count(*) AS cnt FROM (
+                (SELECT 1 FROM ${relation}
+                  WHERE workspace_id = $1 AND kind = k.kind
+                    AND state = 'pending' AND due_at <= statement_timestamp()
+                  LIMIT $3)
+                UNION ALL
+                (SELECT 1 FROM ${relation}
+                  WHERE workspace_id = $1 AND kind = k.kind
+                    AND state = 'running' AND lease_expires_at <= statement_timestamp()
+                  LIMIT $3)
+              ) AS s
+            ) AS c
+            WHERE c.cnt > 0
+            ORDER BY k.kind`,
             [input.workspaceId, [...input.kinds], input.limit],
           )
         ).rows,

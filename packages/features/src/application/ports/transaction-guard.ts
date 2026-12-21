@@ -42,11 +42,17 @@ export function protectFoundationTransaction(
 ): FoundationTransaction {
   const protect = <E extends { id: string; workspaceId: WorkspaceId }>(
     repo: EntityRepository<E>,
-  ): EntityRepository<E> => ({
-    get: (id) => guard.operation(() => repo.get(id)),
-    list: (query) => guard.operation(() => repo.list(query)),
-    insert: (value) => guard.operation(() => repo.insert(value)),
-  });
+  ): EntityRepository<E> => {
+    const getMany = repo.getMany;
+    return {
+      get: (id) => guard.operation(() => repo.get(id)),
+      ...(getMany
+        ? { getMany: (ids) => guard.operation(() => getMany(ids)) }
+        : {}),
+      list: (query) => guard.operation(() => repo.list(query)),
+      insert: (value) => guard.operation(() => repo.insert(value)),
+    };
+  };
   return {
     work: {
       lockClaim: (lease) => guard.operation(() => raw.work.lockClaim(lease)),

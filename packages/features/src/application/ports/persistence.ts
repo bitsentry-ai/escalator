@@ -34,6 +34,7 @@ export interface EntityRepository<
 > {
   /** Another workspace's ID is indistinguishable from a missing record. */
   get(id: T["id"]): Promise<T | undefined>;
+  getMany?(ids: readonly T["id"][]): Promise<Map<T["id"], T>>;
   list(page: PageRequest): Promise<Page<T>>;
   /** Reject scope mismatch and duplicate ID or natural key without overwriting. */
   insert(value: T): Promise<void>;

@@ -241,6 +241,24 @@ export function configurationTransaction(
             return parsed.success ? parsed.data : raw;
           });
         }),
+      contactsFor: (ids) =>
+        guard.operation(async () => {
+          const unique = [...new Set(ids)];
+          for (const id of unique) opaqueIdSchema.parse(id);
+          if (!unique.length) return new Map();
+          const grouped = await store.routingContactsFor(unique);
+          const result = new Map<(typeof ids)[number], unknown[]>();
+          for (const id of unique) {
+            result.set(
+              id,
+              (grouped.get(id) ?? []).map((raw) => {
+                const parsed = pagingContactSchema.strip().safeParse(raw);
+                return parsed.success ? parsed.data : raw;
+              }),
+            );
+          }
+          return result;
+        }),
     },
   };
 }

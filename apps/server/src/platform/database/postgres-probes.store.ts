@@ -61,6 +61,41 @@ export function postgresProbeStore(
         [JSON.stringify(["escalator-probe-capacity", scope])],
       );
     },
+    async capacitySummary(excludeId) {
+      const result = await connection.query<{
+        count: number;
+        active: number;
+        units: number;
+        invalid: boolean | null;
+      }>(
+        `SELECT
+          COUNT(*)::int AS count,
+          COUNT(*) FILTER (WHERE jsonb_typeof(data->'enabled') = 'boolean' AND (data->>'enabled')::boolean)::int AS active,
+          COALESCE(SUM(
+            CASE
+              WHEN jsonb_typeof(data->'enabled') = 'boolean' AND (data->>'enabled')::boolean
+                AND jsonb_typeof(data->'config'->'timeoutMs') = 'number'
+                AND jsonb_typeof(data->'intervalSeconds') = 'number'
+                AND (data->>'intervalSeconds')::numeric > 0
+              THEN CEIL((data->'config'->>'timeoutMs')::numeric / (data->>'intervalSeconds')::numeric)
+              ELSE 0
+            END
+          ), 0)::int AS units,
+          BOOL_OR(
+            jsonb_typeof(data->'enabled') IS DISTINCT FROM 'boolean'
+            OR ((data->>'enabled')::boolean AND (
+              jsonb_typeof(data->'config'->'timeoutMs') IS DISTINCT FROM 'number'
+              OR jsonb_typeof(data->'intervalSeconds') IS DISTINCT FROM 'number'
+              OR (data->>'intervalSeconds')::numeric <= 0
+            ))
+          ) AS invalid
+        FROM escalator_probe WHERE workspace_id=$1 AND id<>$2`,
+        [scope, excludeId],
+      );
+      const row = result.rows[0];
+      if (row.invalid) throw new Error("Invalid probe capacity row");
+      return { count: row.count, active: row.active, units: row.units };
+    },
     async get(id, lock = false) {
       const row = await read("probe", id, lock);
       return row ? probeSchema.parse(row) : undefined;

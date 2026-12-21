@@ -19,6 +19,7 @@ import {
   parseIncidentCursor,
 } from "../../src/application/paging/incident-order.js";
 import type { Page } from "../../src/application/ports/persistence.js";
+import { compareCodeUnits } from "../../src/contracts/ordering.js";
 import { MemoryFoundationRepository } from "./memory.js";
 
 import type { TransactionGuard } from "../../src/application/ports/transaction-guard.js";
@@ -140,6 +141,33 @@ export class MemoryPagingRepository implements PagingRepository {
               items: values.slice(0, query.limit),
               next:
                 values.length > query.limit ? values[query.limit - 1].id : null,
+            });
+          },
+          async listAttemptsForDeliveries(deliveryIds, query) {
+            const wanted = new Set(deliveryIds);
+            const after = query.after;
+            const values = rows("attempts")
+              .filter((row) => wanted.has(row.deliveryId))
+              .filter(
+                (row) =>
+                  !after ||
+                  compareCodeUnits(row.deliveryId, after.deliveryId) > 0 ||
+                  (row.deliveryId === after.deliveryId &&
+                    compareCodeUnits(row.id, after.id) > 0),
+              )
+              .sort(
+                (a, b) =>
+                  compareCodeUnits(a.deliveryId, b.deliveryId) ||
+                  compareCodeUnits(a.id, b.id),
+              );
+            const items = values.slice(0, query.limit);
+            const last = items[items.length - 1];
+            return structuredClone({
+              items,
+              next:
+                values.length > query.limit && last
+                  ? { deliveryId: last.deliveryId, id: last.id }
+                  : null,
             });
           },
           async insert(kind, value) {

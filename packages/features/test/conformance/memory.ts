@@ -206,6 +206,16 @@ export class MemoryFoundationRepository
                 ),
               );
             },
+            async getMany(ids) {
+              check();
+              const wanted = new Set(ids);
+              const found = new Map<E["id"], E>();
+              for (const value of rows) {
+                if (value.workspaceId === workspaceId && wanted.has(value.id))
+                  found.set(value.id, structuredClone(value));
+              }
+              return found;
+            },
             async list(query) {
               check();
               return page(

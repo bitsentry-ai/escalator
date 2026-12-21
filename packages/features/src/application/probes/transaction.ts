@@ -3,6 +3,7 @@ import {
   probeStateSchema,
   probeResultSchema,
   type Probe,
+  type ProbeResult,
 } from "../../contracts/probes.js";
 import { opaqueIdSchema } from "../../contracts/identity.js";
 import { observeProbe } from "../../domain/probes/observe.js";
@@ -48,6 +49,7 @@ export function probeTransaction(
   guard: TransactionGuard,
 ): ProbeTransaction {
   const locked = new Map<string, Probe>();
+  const writtenResults = new Map<string, ProbeResult>();
   let capacityLocked = false;
   const scoped = (value: { workspaceId: string }) => {
     if (value.workspaceId !== base.workspaceId)
@@ -81,6 +83,10 @@ export function probeTransaction(
           await store.lockCapacity();
           capacityLocked = true;
         }),
+      capacitySummary: (excludeId) =>
+        guard.operation(() =>
+          store.capacitySummary(opaqueIdSchema.parse(excludeId)),
+        ),
       get: (id) => guard.operation(() => store.get(opaqueIdSchema.parse(id))),
       lock: (id) => guard.operation(() => lock(id)),
       list: (input) =>
@@ -160,7 +166,10 @@ export function probeTransaction(
           const value = probeStateSchema.parse(input);
           scoped(value);
           const probe = owning(value.probeId);
-          const result = required(await store.result(value.lastResultId));
+          const result = required(
+            writtenResults.get(value.lastResultId) ??
+              (await store.result(value.lastResultId)),
+          );
           const decision = observeProbe(
             probe,
             await store.state(probe.id),
@@ -190,6 +199,7 @@ export function probeTransaction(
             throw new ProbePersistenceError("invalid_version");
           atNow(value.observedAt);
           await store.recordResult(value);
+          writtenResults.set(value.id, value);
         }),
     },
   };

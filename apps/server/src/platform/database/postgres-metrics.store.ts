@@ -37,6 +37,39 @@ export function postgresMetricsStore(
         [JSON.stringify(["escalator-metric-capacity", scope])],
       );
     },
+    async capacitySummary(excludeId) {
+      const result = await connection.query<{
+        count: number;
+        active: number;
+        units: number;
+        invalid: boolean | null;
+      }>(
+        `SELECT
+          COUNT(*)::int AS count,
+          COUNT(*) FILTER (WHERE jsonb_typeof(data->'enabled') = 'boolean' AND (data->>'enabled')::boolean)::int AS active,
+          COALESCE(SUM(
+            CASE
+              WHEN jsonb_typeof(data->'enabled') = 'boolean' AND (data->>'enabled')::boolean
+                AND jsonb_typeof(data->'stepSeconds') = 'number'
+                AND (data->>'stepSeconds')::numeric > 0
+              THEN CEIL(10000::numeric / (data->>'stepSeconds')::numeric)
+              ELSE 0
+            END
+          ), 0)::int AS units,
+          BOOL_OR(
+            jsonb_typeof(data->'enabled') IS DISTINCT FROM 'boolean'
+            OR ((data->>'enabled')::boolean AND (
+              jsonb_typeof(data->'stepSeconds') IS DISTINCT FROM 'number'
+              OR (data->>'stepSeconds')::numeric <= 0
+            ))
+          ) AS invalid
+        FROM escalator_metric_monitor WHERE workspace_id=$1 AND id<>$2`,
+        [scope, excludeId],
+      );
+      const row = result.rows[0];
+      if (row.invalid) throw new Error("Invalid metric capacity row");
+      return { count: row.count, active: row.active, units: row.units };
+    },
     async get(id, lock) {
       const row = await read("monitor", id, lock);
       return row ? metricMonitorSchema.parse(row) : undefined;

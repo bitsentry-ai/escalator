@@ -108,6 +108,20 @@ export class PostgresFoundationRepository implements FoundationRepository {
           );
           return result.rows[0] ? parse(dates(result.rows[0])) : undefined;
         },
+        getMany: async (ids) => {
+          const unique = [...new Set(ids)];
+          if (!unique.length) return new Map();
+          const result = await query(
+            `SELECT ${columns(keys)} FROM ${table} WHERE workspace_id = $1 AND id = ANY($2::text[])`,
+            [scope, unique],
+          );
+          return new Map(
+            result.rows.map((row) => {
+              const parsed = parse(dates(row));
+              return [parsed.id, parsed] as const;
+            }),
+          );
+        },
         list: async (page) => {
           const limit = pageLimit(page);
           const result = await query(

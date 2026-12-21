@@ -83,6 +83,19 @@ export class MemoryProbeRepository implements ProbeRepository {
     };
     const store: ProbeRecordStore = {
       lockCapacity: async () => {},
+      capacitySummary: async (excludeId) => {
+        let count = 0,
+          active = 0,
+          units = 0;
+        for (const row of scoped(rows.probes)) {
+          if (row.id === excludeId) continue;
+          count++;
+          if (!row.enabled) continue;
+          active++;
+          units += Math.ceil(row.config.timeoutMs / row.intervalSeconds);
+        }
+        return { count, active, units };
+      },
       get: async (id) => copy(scoped(rows.probes).find((row) => row.id === id)),
       list: async (input) => list(scoped(rows.probes), input),
       put: async (value, expected) => {
