@@ -13,7 +13,7 @@ import {
   RuleProposalGeneration,
 } from "@bitsentry-escalator/features/application";
 import { BoundedModelHttp } from "@bitsentry-escalator/features/investigation";
-import { PostgresRuleProposalRepository } from "../../../platform/database/rule-proposal.repository.js";
+import { PostgresRuleProposalRepository } from "../../../platform/database/repositories.js";
 import { PostgresRuleProposalClaims } from "../../../platform/database/rule-proposal-claims.js";
 import { PostgresRuleProposalModelAccess } from "../../../platform/database/rule-proposal-model-access.js";
 import type { SecretKeyRing } from "../../../platform/secrets/keyring.js";

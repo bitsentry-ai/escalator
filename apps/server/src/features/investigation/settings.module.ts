@@ -6,7 +6,7 @@ import {
   StandaloneDatabase,
 } from "../../platform/database/database.module.js";
 import { PostgresInvestigationSourceCatalog } from "../../platform/database/investigation-source-catalog.repository.js";
-import { PostgresInvestigationSettingsRepository } from "../../platform/database/investigation-settings.repository.js";
+import { PostgresInvestigationSettingsRepository } from "../../platform/database/repositories.js";
 @Module({
   imports: [DatabaseModule],
   providers: [

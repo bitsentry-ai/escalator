@@ -10,7 +10,7 @@ import {
   repositoryConnectionSchema,
 } from "@bitsentry-escalator/features/investigation";
 import { openPageInTransaction } from "@bitsentry-escalator/features/application";
-import { PostgresPagingRepository } from "../../src/platform/database/paging.repository.js";
+import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import { postgresInvestigationSettingsStore } from "../../src/platform/database/postgres-investigation-settings.store.js";
 import { standaloneInvestigationConfiguration } from "../../src/features/escalator/investigation/configuration.js";
 import test from "node:test";
@@ -33,9 +33,9 @@ import {
   GithubDiffError,
 } from "@bitsentry-escalator/features/investigation";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresDeploymentRepository } from "../../src/platform/database/deployments.repository.js";
+import { PostgresDeploymentRepository } from "../../src/platform/database/repositories.js";
 import { postgresDeploymentStore } from "../../src/platform/database/postgres-deployments.store.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresFoundationRepository } from "../../src/platform/database/foundation.repository.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";

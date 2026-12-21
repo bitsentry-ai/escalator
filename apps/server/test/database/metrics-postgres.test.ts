@@ -12,7 +12,7 @@ import {
   metricJobId,
 } from "@bitsentry-escalator/features/application";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()
   ? {}

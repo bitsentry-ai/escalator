@@ -9,8 +9,8 @@ import {
 } from "@escalator-test/deployments";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresDeploymentRepository } from "../../src/platform/database/deployments.repository.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresDeploymentRepository } from "../../src/platform/database/repositories.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()

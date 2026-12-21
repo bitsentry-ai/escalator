@@ -14,7 +14,7 @@ import {
   signalTokenDigest,
 } from "@bitsentry-escalator/features/application";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresSignalRepository } from "../../src/platform/database/signals.repository.js";
+import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()

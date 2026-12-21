@@ -1,4 +1,4 @@
-import { PostgresDetectionRepository } from "../../platform/database/detection.repository.js";
+import { PostgresDetectionRepository } from "../../platform/database/repositories.js";
 import { randomUUID } from "node:crypto";
 import { Module } from "@nestjs/common";
 import {
@@ -12,7 +12,7 @@ import {
   DatabaseModule,
   StandaloneDatabase,
 } from "../../platform/database/database.module.js";
-import { PostgresSignalRepository } from "../../platform/database/signals.repository.js";
+import { PostgresSignalRepository } from "../../platform/database/repositories.js";
 import { SignalIngestController } from "../../platform/http/ingest/ingest.controller.js";
 import { SecretKeysModule } from "../../platform/secrets/secrets.module.js";
 import { SecretKeyRing } from "../../platform/secrets/keyring.js";

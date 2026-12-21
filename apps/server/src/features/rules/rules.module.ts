@@ -8,11 +8,11 @@ import {
   RuleProposalGeneration,
   RuleResultsQueries,
 } from "@bitsentry-escalator/features/application";
-import { PostgresRuleCatalogRepository } from "../../platform/database/rule-catalog.repository.js";
-import { PostgresRuleCatalogReadRepository } from "../../platform/database/rule-catalog-read.repository.js";
-import { PostgresRuleReplayRepository } from "../../platform/database/rule-replay.repository.js";
-import { PostgresRuleProposalRepository } from "../../platform/database/rule-proposal.repository.js";
-import { PostgresRuleResultsRepository } from "../../platform/database/rule-results.repository.js";
+import { PostgresRuleCatalogRepository } from "../../platform/database/repositories.js";
+import { PostgresRuleCatalogReadRepository } from "../../platform/database/repositories.js";
+import { PostgresRuleReplayRepository } from "../../platform/database/repositories.js";
+import { PostgresRuleProposalRepository } from "../../platform/database/repositories.js";
+import { PostgresRuleResultsRepository } from "../../platform/database/repositories.js";
 import { Module } from "@nestjs/common";
 import {
   DatabaseModule,

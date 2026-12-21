@@ -17,7 +17,7 @@ import {
   DatabaseModule,
   StandaloneDatabase,
 } from "../../platform/database/database.module.js";
-import { PostgresDeploymentWatchRuntimeRepository } from "../../platform/database/deployment-watch-runtime.repository.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../platform/database/repositories.js";
 import { DeploymentController } from "./deploy.controller.js";
 @Module({
   imports: [DatabaseModule],

@@ -4,7 +4,7 @@ import {
   DatabaseModule,
   StandaloneDatabase,
 } from "../../platform/database/database.module.js";
-import { PostgresRuleLabelRepository } from "../../platform/database/rule-labels.repository.js";
+import { PostgresRuleLabelRepository } from "../../platform/database/repositories.js";
 @Module({
   imports: [DatabaseModule],
   providers: [

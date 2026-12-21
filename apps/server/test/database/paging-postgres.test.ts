@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { pagingConformance, seedPagingFixture } from "@escalator-test/paging";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresPagingRepository } from "../../src/platform/database/paging.repository.js";
+import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 
 const options = testDatabaseConfigured()

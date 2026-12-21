@@ -7,74 +7,61 @@ import {
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
 import type { HeartbeatRecordStore } from "@bitsentry-escalator/features/application";
-const encode = (value: { workspaceId: string }) =>
-  JSON.stringify(
-    Object.fromEntries(
-      Object.entries(value).filter(([key]) => key !== "workspaceId"),
-    ),
-  );
+import { encodeJsonb, listJsonbKeyset, readJsonb } from "./pg-jsonb.js";
+
 export function postgresHeartbeatStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): HeartbeatRecordStore {
-  async function read(
-    kind: "probe" | "state" | "grant",
-    key: "id" | "probe_id" | "token_hash",
-    value: string,
-    lock = false,
-  ) {
-    const result = await connection.query<{ data: Record<string, unknown> }>(
-      `SELECT data FROM escalator_heartbeat_${kind} WHERE workspace_id=$1 AND ${key}=$2${lock ? " FOR UPDATE" : ""}`,
-      [scope, value],
-    );
-    return result.rows[0]
-      ? { ...result.rows[0].data, workspaceId: scope }
-      : undefined;
-  }
   return {
-    async get(id, lock) {
-      const row = await read("probe", "id", id, lock);
-      return row ? heartbeatSchema.parse(row) : undefined;
-    },
-    async list(page) {
-      const result = await connection.query<{ data: Record<string, unknown> }>(
-        "SELECT data FROM escalator_heartbeat_probe WHERE workspace_id=$1 AND ($2::text IS NULL OR id>$2) ORDER BY id LIMIT $3",
-        [scope, page.after ?? null, page.limit + 1],
-      );
-      const values = result.rows.map((row) =>
-        heartbeatSchema.parse({ ...row.data, workspaceId: scope }),
-      );
-      return {
-        items: values.slice(0, page.limit),
-        next: values.length > page.limit ? values[page.limit - 1].id : null,
-      };
-    },
+    get: (id, lock = false) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_heartbeat_probe",
+        "id",
+        id,
+        heartbeatSchema.parse,
+        lock,
+      ),
+    list: (page) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_heartbeat_probe",
+        page,
+        heartbeatSchema.parse,
+      ),
     async put(value, expected) {
-      if (expected === null) {
-        const result = await connection.query(
-          "INSERT INTO escalator_heartbeat_probe (workspace_id,id,source_id,service_id,environment_id,version,data) VALUES ($1,$2,$3,$4,$5,$6::bigint,$7::jsonb) ON CONFLICT (workspace_id,id) DO NOTHING",
-          [
-            scope,
-            value.id,
-            value.sourceId,
-            value.serviceId,
-            value.environmentId,
-            value.version,
-            encode(value),
-          ],
-        );
-        return result.rowCount === 1;
-      }
-      const result = await connection.query(
-        "UPDATE escalator_heartbeat_probe SET version=$3::bigint,data=$4::jsonb WHERE workspace_id=$1 AND id=$2 AND version=$5::bigint",
-        [scope, value.id, value.version, encode(value), expected],
-      );
+      const result =
+        expected === null
+          ? await connection.query(
+              "INSERT INTO escalator_heartbeat_probe (workspace_id,id,source_id,service_id,environment_id,version,data) VALUES ($1,$2,$3,$4,$5,$6::bigint,$7::jsonb) ON CONFLICT (workspace_id,id) DO NOTHING",
+              [
+                scope,
+                value.id,
+                value.sourceId,
+                value.serviceId,
+                value.environmentId,
+                value.version,
+                encodeJsonb(value),
+              ],
+            )
+          : await connection.query(
+              "UPDATE escalator_heartbeat_probe SET version=$3::bigint,data=$4::jsonb WHERE workspace_id=$1 AND id=$2 AND version=$5::bigint",
+              [scope, value.id, value.version, encodeJsonb(value), expected],
+            );
       return result.rowCount === 1;
     },
-    async state(id) {
-      const row = await read("state", "probe_id", id);
-      return row ? heartbeatStateSchema.parse(row) : undefined;
-    },
+    state: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_heartbeat_state",
+        "probe_id",
+        id,
+        heartbeatStateSchema.parse,
+      ),
     async putState(value) {
       await connection.query(
         "INSERT INTO escalator_heartbeat_state (workspace_id,probe_id,deadline_at,deadline_job_id,data) VALUES ($1,$2,$3::timestamptz,$4,$5::jsonb) ON CONFLICT (workspace_id,probe_id) DO UPDATE SET deadline_at=EXCLUDED.deadline_at,deadline_job_id=EXCLUDED.deadline_job_id,data=EXCLUDED.data",
@@ -83,7 +70,7 @@ export function postgresHeartbeatStore(
           value.probeId,
           value.deadlineAt,
           value.deadlineJobId,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },
@@ -110,35 +97,43 @@ export function postgresHeartbeatStore(
           value.grantId,
           value.observedAt,
           value.acceptedAt,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },
-    async grants(probeId, page) {
-      const result = await connection.query<{ data: Record<string, unknown> }>(
-        "SELECT data FROM escalator_heartbeat_grant WHERE workspace_id=$1 AND probe_id=$2 AND ($3::text IS NULL OR id>$3) ORDER BY id LIMIT $4",
-        [scope, probeId, page.after ?? null, page.limit + 1],
-      );
-      const values = result.rows.map((row) =>
-        heartbeatGrantSchema.parse({ ...row.data, workspaceId: scope }),
-      );
-      return {
-        items: values.slice(0, page.limit),
-        next: values.length > page.limit ? values[page.limit - 1].id : null,
-      };
-    },
-    async grantByHash(hash) {
-      const row = await read("grant", "token_hash", hash, true);
-      return row ? heartbeatGrantSchema.parse(row) : undefined;
-    },
-    async grant(id) {
-      const row = await read("grant", "id", id, true);
-      return row ? heartbeatGrantSchema.parse(row) : undefined;
-    },
+    grants: (probeId, page) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_heartbeat_grant",
+        page,
+        heartbeatGrantSchema.parse,
+        { column: "probe_id", value: probeId },
+      ),
+    grantByHash: (hash) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_heartbeat_grant",
+        "token_hash",
+        hash,
+        heartbeatGrantSchema.parse,
+        true,
+      ),
+    grant: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_heartbeat_grant",
+        "id",
+        id,
+        heartbeatGrantSchema.parse,
+        true,
+      ),
     async insertGrant(value) {
       await connection.query(
         "INSERT INTO escalator_heartbeat_grant (workspace_id,id,probe_id,token_hash,data) VALUES ($1,$2,$3,$4,$5::jsonb)",
-        [scope, value.id, value.probeId, value.tokenHash, encode(value)],
+        [scope, value.id, value.probeId, value.tokenHash, encodeJsonb(value)],
       );
     },
     async revokeGrant(id, now) {

@@ -11,7 +11,7 @@ import {
   probeJobId,
 } from "@bitsentry-escalator/features/application";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()

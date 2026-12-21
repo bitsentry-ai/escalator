@@ -20,7 +20,7 @@ import {
 } from "@escalator-test/investigations";
 import { investigationFixture } from "@escalator-test/investigation-fixture";
 import { seedPagingFixture } from "@escalator-test/paging";
-import { PostgresPagingRepository } from "../../src/platform/database/paging.repository.js";
+import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import {
   PostgresInvestigationRepository,
   type InvestigationDatabasePolicy,

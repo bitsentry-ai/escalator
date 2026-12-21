@@ -1,4 +1,4 @@
-import { PostgresRuleProposalRepository } from "./rule-proposal.repository.js";
+import { PostgresRuleProposalRepository } from "./repositories.js";
 import { RuleProposalEvaluation } from "@bitsentry-escalator/features/application";
 import type { Pool, PoolClient } from "pg";
 import {

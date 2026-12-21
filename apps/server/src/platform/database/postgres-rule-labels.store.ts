@@ -7,26 +7,19 @@ import {
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
 import type { IncidentLabelRecordStore } from "@bitsentry-escalator/features/application";
+import { clockIso, encodeJsonb, pageOf, readJsonb } from "./pg-jsonb.js";
 
-/** Bound values only; table identifiers come from a closed internal set. */
 export function postgresRuleLabelStore(
   db: PoolClient,
   scope: WorkspaceId,
 ): IncidentLabelRecordStore {
-  const decode = (data: Record<string, unknown>) =>
-    incidentLabelSchema.parse({ ...data, workspaceId: scope });
   const tables = {
     metric: "escalator_metric_monitor",
     probe: "escalator_probe",
     signal: "escalator_signal_source",
   } as const;
   return {
-    async currentTime() {
-      const result = await db.query<{ now: Date }>(
-        "SELECT clock_timestamp() AS now",
-      );
-      return result.rows[0].now.toISOString();
-    },
+    currentTime: () => clockIso(db),
     async lockStream(stream) {
       const result = await db.query<{
         id: string;
@@ -47,25 +40,25 @@ export function postgresRuleLabelStore(
           }
         : undefined;
     },
-    async incident(id) {
-      const result = await db.query<{ data: Record<string, unknown> }>(
-        "SELECT data FROM escalator_incident WHERE workspace_id=$1 AND id=$2",
-        [scope, id],
-      );
-      return result.rows[0]
-        ? operationalIncidentSchema.parse({
-            ...result.rows[0].data,
-            workspaceId: scope,
-          })
-        : undefined;
-    },
-    async get(id, lock) {
-      const result = await db.query<{ data: Record<string, unknown> }>(
-        `SELECT data FROM escalator_incident_label WHERE workspace_id=$1 AND id=$2${lock ? " FOR UPDATE" : ""}`,
-        [scope, id],
-      );
-      return result.rows[0] ? decode(result.rows[0].data) : undefined;
-    },
+    incident: (id) =>
+      readJsonb(
+        db,
+        scope,
+        "escalator_incident",
+        "id",
+        id,
+        operationalIncidentSchema.parse,
+      ),
+    get: (id, lock = false) =>
+      readJsonb(
+        db,
+        scope,
+        "escalator_incident_label",
+        "id",
+        id,
+        incidentLabelSchema.parse,
+        lock,
+      ),
     async list(selection, page) {
       const result = await db.query<{ data: Record<string, unknown> }>(
         `SELECT data FROM escalator_incident_label WHERE workspace_id=$1 AND service_id=$2 AND environment_id=$3
@@ -83,16 +76,16 @@ export function postgresRuleLabelStore(
           page.limit + 1,
         ],
       );
-      const rows = result.rows.map((row) => decode(row.data));
-      return {
-        items: rows.slice(0, page.limit),
-        next: rows.length > page.limit ? rows[page.limit - 1].id : null,
-      };
+      return pageOf(
+        result.rows.map((row) =>
+          incidentLabelSchema.parse({ ...row.data, workspaceId: scope }),
+        ),
+        page.limit,
+      );
     },
     async put(value, expected) {
-      const { workspaceId, ...data } = value;
-      if (workspaceId !== scope) throw new Error("Label scope mismatch");
-      const payload = JSON.stringify(data);
+      if (value.workspaceId !== scope) throw new Error("Label scope mismatch");
+      const payload = encodeJsonb(value);
       const result =
         expected === null
           ? await db.query(

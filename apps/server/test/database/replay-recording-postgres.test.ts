@@ -3,11 +3,11 @@ import {
   replayCoverageConformance,
   type CoverageFixture,
 } from "@escalator-test/replay-coverage";
-import { PostgresReplayCoverageRepository } from "../../src/platform/database/coverage.repository.js";
+import { PostgresReplayCoverageRepository } from "../../src/platform/database/repositories.js";
 import { replayRecordingConformance } from "@escalator-test/replay-recording";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const create = async (recording: boolean): Promise<CoverageFixture> => {
   const all = await readMigrations(resolve("migrations"));

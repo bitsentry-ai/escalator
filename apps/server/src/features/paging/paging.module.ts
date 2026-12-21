@@ -29,12 +29,12 @@ import {
   ConfigurationUseCases,
   IncidentUseCases,
 } from "@bitsentry-escalator/features/application";
-import { PostgresConfigurationRepository } from "../../platform/database/configuration.repository.js";
+import { PostgresConfigurationRepository } from "../../platform/database/repositories.js";
 import {
   AcknowledgementHttp,
   PageAcknowledgements,
 } from "@bitsentry-escalator/features/application";
-import { PostgresPagingRepository } from "../../platform/database/paging.repository.js";
+import { PostgresPagingRepository } from "../../platform/database/repositories.js";
 import { EscalatorAcknowledgementController } from "../../platform/http/ack/ack.controller.js";
 import { ConsoleLogger, Module } from "@nestjs/common";
 import {

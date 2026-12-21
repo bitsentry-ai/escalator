@@ -5,7 +5,7 @@ import {
   workspaceIdSchema,
   ruleHistoryQuerySchema,
 } from "@bitsentry-escalator/features/contracts";
-import { PostgresRuleHistoryRepository } from "../../src/platform/database/rule-history.repository.js";
+import { PostgresRuleHistoryRepository } from "../../src/platform/database/repositories.js";
 import { ruleHistorySql } from "../../src/platform/database/rule-history-sql.js";
 import { ruleReplayCaptureSql } from "../../src/platform/database/rule-replay-capture-sql.js";
 import { mixedParameterCasts } from "./parameter-casts.js";

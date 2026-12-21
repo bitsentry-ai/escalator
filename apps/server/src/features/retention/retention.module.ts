@@ -5,8 +5,8 @@ import {
   RetentionPolicyManagement,
   ReplayCoverageReader,
 } from "@bitsentry-escalator/features/application";
-import { PostgresRetentionPolicyRepository } from "../../platform/database/retention-policy.repository.js";
-import { PostgresReplayCoverageRepository } from "../../platform/database/coverage.repository.js";
+import { PostgresRetentionPolicyRepository } from "../../platform/database/repositories.js";
+import { PostgresReplayCoverageRepository } from "../../platform/database/repositories.js";
 import { StandaloneRetentionResources } from "./resources.js";
 @Module({
   providers: [

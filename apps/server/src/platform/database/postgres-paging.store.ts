@@ -18,6 +18,13 @@ import {
   type PagingRecordMap,
   type PagingRecordStore,
 } from "@bitsentry-escalator/features/application";
+import {
+  encodeJsonb,
+  listJsonbKeyset,
+  pageOf,
+  readJsonb,
+  snake,
+} from "./pg-jsonb.js";
 
 // Static identifiers only: caller input never selects a SQL table or column.
 const tables = {
@@ -52,11 +59,8 @@ const tables = {
     schema: acknowledgementGrantSchema,
   },
 } as const;
-// Open incidents first, then newest; must match compareIncidentOrder and its cursor.
 const resolved = "(data->>'resolvedAt') IS NOT NULL";
 const opened = "date_trunc('milliseconds', (data->>'openedAt')::timestamptz)";
-const snake = (key: string) =>
-  key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
 export function postgresPagingStore(
   connection: PoolClient,
@@ -82,13 +86,16 @@ export function postgresPagingStore(
         incident,
         repositoryConnections,
       ),
-    async get(kind, id, lock = false) {
-      const result = await connection.query<{ data: unknown }>(
-        `SELECT data FROM ${tables[kind].table} WHERE workspace_id=$1 AND id=$2${lock ? " FOR UPDATE" : ""}`,
-        [scope, id],
-      );
-      return result.rows[0] ? parse(kind, result.rows[0].data) : undefined;
-    },
+    get: (kind, id, lock = false) =>
+      readJsonb(
+        connection,
+        scope,
+        tables[kind].table,
+        "id",
+        id,
+        (raw) => parse(kind, raw),
+        lock,
+      ),
     async list(kind, query, parentId) {
       if (kind === "incidents" && parentId === undefined) {
         const after =
@@ -105,37 +112,30 @@ export function postgresPagingStore(
             query.limit + 1,
           ],
         );
-        const rows = result.rows.map((row) => parse("incidents", row.data));
-        return {
-          items: rows.slice(0, query.limit),
-          next:
-            rows.length > query.limit
-              ? incidentCursor(rows[query.limit - 1])
-              : null,
-        } as Page<PagingRecordMap[typeof kind]>;
+        return pageOf(
+          result.rows.map((row) => parse("incidents", row.data)),
+          query.limit,
+          incidentCursor,
+        ) as Page<PagingRecordMap[typeof kind]>;
       }
-      const parentColumn = kind === "attempts" ? "delivery_id" : "page_id";
       if (
         parentId !== undefined &&
         !["steps", "deliveries", "attempts"].includes(kind)
       )
         throw new Error("Unsupported paging parent filter");
-      const filter =
-        parentId === undefined ? "" : " AND " + parentColumn + "=$4";
-      const result = await connection.query<{ data: unknown }>(
-        `SELECT data FROM ${tables[kind].table} WHERE workspace_id=$1 AND ($2::text IS NULL OR id > $2)${filter} ORDER BY id LIMIT $3`,
-        [
-          scope,
-          query.after ?? null,
-          query.limit + 1,
-          ...(parentId === undefined ? [] : [parentId]),
-        ],
+      return listJsonbKeyset(
+        connection,
+        scope,
+        tables[kind].table,
+        query,
+        (raw) => parse(kind, raw),
+        parentId === undefined
+          ? undefined
+          : {
+              column: kind === "attempts" ? "delivery_id" : "page_id",
+              value: parentId,
+            },
       );
-      const rows = result.rows.map((row) => parse(kind, row.data));
-      return {
-        items: rows.slice(0, query.limit),
-        next: rows.length > query.limit ? rows[query.limit - 1].id : null,
-      };
     },
     async listAttemptsForDeliveries(deliveryIds, query) {
       const unique = [...new Set(deliveryIds)];
@@ -166,9 +166,6 @@ export function postgresPagingStore(
       };
     },
     async insert(kind, value) {
-      const data = Object.fromEntries(
-        Object.entries(value).filter(([key]) => key !== "workspaceId"),
-      );
       const definition = tables[kind];
       const record: Record<string, unknown> = value;
       const columns = [
@@ -180,7 +177,7 @@ export function postgresPagingStore(
       const values = [
         scope,
         value.id,
-        JSON.stringify(data),
+        encodeJsonb(value),
         ...definition.fields.map((field) => record[field]),
       ];
       await connection.query(
@@ -189,10 +186,7 @@ export function postgresPagingStore(
       );
     },
     async replace(kind, value) {
-      const data = Object.fromEntries(
-        Object.entries(value).filter(([key]) => key !== "workspaceId"),
-      );
-      const values: unknown[] = [scope, value.id, JSON.stringify(data)];
+      const values: unknown[] = [scope, value.id, encodeJsonb(value)];
       const revision = kind === "pages" ? ", revision=$4" : "";
       if (kind === "pages")
         values.push((value as PagingRecordMap["pages"]).revision);

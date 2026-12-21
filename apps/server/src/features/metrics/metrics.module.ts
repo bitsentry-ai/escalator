@@ -8,7 +8,7 @@ import {
   DatabaseModule,
   StandaloneDatabase,
 } from "../../platform/database/database.module.js";
-import { PostgresMetricsRepository } from "../../platform/database/metrics.repository.js";
+import { PostgresMetricsRepository } from "../../platform/database/repositories.js";
 @Module({
   imports: [DatabaseModule],
   providers: [

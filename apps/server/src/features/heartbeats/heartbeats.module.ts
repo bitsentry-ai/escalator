@@ -8,7 +8,7 @@ import {
   DatabaseModule,
   StandaloneDatabase,
 } from "../../platform/database/database.module.js";
-import { PostgresHeartbeatRepository } from "../../platform/database/heartbeats.repository.js";
+import { PostgresHeartbeatRepository } from "../../platform/database/repositories.js";
 import { HeartbeatIngestController } from "./heartbeat.controller.js";
 @Module({
   imports: [DatabaseModule],

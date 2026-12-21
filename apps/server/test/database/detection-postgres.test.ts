@@ -8,7 +8,7 @@ import {
 } from "@escalator-test/detection";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresDetectionRepository } from "../../src/platform/database/detection.repository.js";
+import { PostgresDetectionRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()
