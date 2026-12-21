@@ -1,10 +1,8 @@
-import { repositoryConnectionsFromJSON } from "./repository-connections.js";
-import "reflect-metadata";
-import { Injectable, Module, type OnApplicationShutdown } from "@nestjs/common";
 import { Pool } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
-@Injectable()
-export class StandaloneDatabase implements OnApplicationShutdown {
+import { repositoryConnectionsFromJSON } from "./repository-connections.js";
+
+export class StandaloneDatabase {
   readonly workspaceId = workspaceIdSchema.parse(
     process.env.ESCALATOR_WORKSPACE_ID,
   );
@@ -30,5 +28,3 @@ export class StandaloneDatabase implements OnApplicationShutdown {
     await this.pool.end();
   }
 }
-@Module({ providers: [StandaloneDatabase], exports: [StandaloneDatabase] })
-export class DatabaseModule {}

@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import type {
-  OnApplicationBootstrap,
-  OnApplicationShutdown,
-} from "@nestjs/common";
 import {
   workspaceIdSchema,
   type WorkspaceId,
@@ -21,9 +17,7 @@ import type { StandaloneInvestigationDeployment } from "../investigation/deploym
 import { standaloneRuleProposalExecution } from "./execution.js";
 /** A private pool and one model slot preserve paging and investigation capacity.
  * The existing AI deployment's enablement and egress rules also govern proposals. */
-export class StandaloneRuleProposalRuntime
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
+export class StandaloneRuleProposalRuntime {
   private readonly pool: Pool | undefined;
   private readonly consumer: RuleProposalConsumer | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;

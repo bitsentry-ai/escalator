@@ -1,6 +1,5 @@
 import { retentionFixture } from "../retention/runtime-fixture.js";
 import { PostgresJobsRuntime } from "../../src/platform/jobs/postgres-jobs.runtime.js";
-import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -13,9 +12,11 @@ import {
   MetricDeployment,
 } from "@bitsentry-escalator/features/application";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
-import { PagingModule } from "../../src/features/paging/paging.module.js";
 import { standalonePagingRuntime } from "../../src/features/paging/runtime.js";
-import { OperationalHealthController } from "../../src/platform/health/health.controller.js";
+import {
+  createOperationalHealthHttp,
+  OperationalHealthController,
+} from "../../src/platform/health/health.controller.js";
 import type { StandaloneDatabase } from "../../src/platform/database/database.module.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 const token = Buffer.alloc(32, 42).toString("base64url");
@@ -32,17 +33,14 @@ const ready = {
   schedulerMaxAgeMs: 0,
   lagMs: { jobs: null, outbox: null, paging: null },
 };
-test("standalone health module selects only the configured local workspace", async () => {
-  const providers = Reflect.getMetadata("providers", PagingModule) as {
-    provide: unknown;
-    useFactory: (...args: unknown[]) => unknown;
-  }[];
-  const provider = providers.find((p) => p.provide === OperationalHealthHttp)!;
-  const http = provider.useFactory(
-    { workspaceId: scope },
-    { health: { check: async () => ready } },
+test("standalone health factory selects only the configured local workspace", async () => {
+  const http = createOperationalHealthHttp(
+    scope,
+    { check: async () => ready } as unknown as Parameters<
+      typeof createOperationalHealthHttp
+    >[1],
     new HealthDeployment(configuration),
-  ) as OperationalHealthHttp;
+  );
   assert.deepEqual(await http.readiness(scope, `Bearer ${token}`), {
     status: 200,
     body: ready,

@@ -1,24 +1,19 @@
-import { Controller, Post, Param, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import {
   DeploymentHttp,
   type DeploymentHttpRequest,
   type DeploymentHttpResponse,
 } from "@bitsentry-escalator/features/application";
-/** Machine grants are independent of browser sessions. */
-@Controller("v1/deploys")
+
 export class DeploymentController {
   constructor(private readonly http: DeploymentHttp) {}
-  @Post("start")
-  start(@Req() req: Request, @Res() res: Response) {
+  start(req: Request, res: Response) {
     return this.accept((request) => this.http.start(request), req, res);
   }
-  @Post(":id/finish")
-  finish(@Param("id") id: string, @Req() req: Request, @Res() res: Response) {
+  finish(id: string, req: Request, res: Response) {
     return this.accept((request) => this.http.finish(id, request), req, res);
   }
-  @Post("preflight")
-  preflight(@Req() req: Request, @Res() res: Response) {
+  preflight(req: Request, res: Response) {
     return this.accept((request) => this.http.preflight(request), req, res);
   }
   private async accept(
