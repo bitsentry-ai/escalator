@@ -19,6 +19,8 @@ export const sharedFaults =
 const sink: FaultSink = (level, line) => {
   const payload = JSON.stringify({
     level,
+    pid: process.pid,
+    timestamp: new Date().toISOString(),
     context: "EscalatorFault",
     message: line,
   });

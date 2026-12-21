@@ -102,7 +102,11 @@ import { EscalatorAcknowledgementController } from "./platform/http/ack/ack.cont
 import { signalBodyParser } from "./platform/http/ingest/body-parser.js";
 import { SignalIngestController } from "./platform/http/ingest/ingest.controller.js";
 import { ProviderIngestController } from "./platform/http/ingest/provider.controller.js";
-import { mountHttpRoutes, type HttpControllers } from "./platform/http/routes.js";
+import {
+  mountHttpRoutes,
+  type HttpControllers,
+  type HttpRouteErrorReporter,
+} from "./platform/http/routes.js";
 import { appRouter } from "./platform/trpc/router.js";
 import { requestFaultReporter } from "./platform/trpc/request-faults.js";
 import { HeartbeatIngestController } from "./features/heartbeats/heartbeat.controller.js";
@@ -126,10 +130,15 @@ export interface StandaloneApp {
   close(): Promise<void>;
 }
 
+const defaultRouteError: HttpRouteErrorReporter = (error, route) => {
+  processFaults.record("request.failed", { procedure: route }, error);
+};
+
 export function createStandaloneAppHost(
   app: Express,
   controllers: HttpControllers,
   lifecycle: StandaloneLifecycle,
+  onError: HttpRouteErrorReporter = defaultRouteError,
 ): StandaloneApp {
   let routesMounted = false;
   let started = false;
@@ -145,16 +154,33 @@ export function createStandaloneAppHost(
   const close = () => {
     closing ??= (async () => {
       removeSignals();
-      for (const item of lifecycle.destroys) await item.onModuleDestroy();
+      let firstError: unknown;
+      let hasError = false;
+      const run = async (step: () => Promise<void>) => {
+        try {
+          await step();
+        } catch (error) {
+          if (!hasError) {
+            firstError = error;
+            hasError = true;
+          }
+        }
+      };
+      for (const item of lifecycle.destroys)
+        await run(() => item.onModuleDestroy());
       if (server) {
         const active = server;
         server = undefined;
-        await new Promise<void>((resolve, reject) =>
-          active.close((error) => (error ? reject(error) : resolve())),
+        await run(
+          () =>
+            new Promise<void>((resolve, reject) =>
+              active.close((error) => (error ? reject(error) : resolve())),
+            ),
         );
       }
       for (const item of lifecycle.shutdowns)
-        await item.onApplicationShutdown();
+        await run(() => item.onApplicationShutdown());
+      if (hasError) throw firstError;
     })();
     return closing;
   };
@@ -163,7 +189,7 @@ export function createStandaloneAppHost(
     express: app,
     async listen(port: number, host?: string): Promise<Server> {
       if (!routesMounted) {
-        mountHttpRoutes(app, controllers);
+        mountHttpRoutes(app, controllers, onError);
         routesMounted = true;
       }
       if (!started) {
@@ -212,12 +238,13 @@ export async function createApp(): Promise<StandaloneApp> {
   const { publicUrl, proxyHops } = parsePublicOrigin();
   const keys = loadSecretKeys(process.env);
   const db = new StandaloneDatabase();
-  let retentionResources: StandaloneRetentionResources | undefined;
+  const created: { onApplicationShutdown(): Promise<void> }[] = [db];
   try {
-    retentionResources = new StandaloneRetentionResources(
+    const retentionResources = new StandaloneRetentionResources(
       process.env.ESCALATOR_DATABASE_URL ?? "",
       () => console.error("EscalatorRetention: Maintenance database unavailable"),
     );
+    created.unshift(retentionResources);
     const accounts = new PostgresAccountSecurity(db.pool, db.workspaceId, keys);
     const auth = await LocalAuthService.create(accounts, accounts);
     const probeDeployment = ProbeDeployment.fromJSON(
@@ -361,6 +388,7 @@ export async function createApp(): Promise<StandaloneApp> {
       () => processFaults.record("loop.failed", { loop: "investigation" }),
       db.repositoryConnections,
     );
+    created.unshift(investigationRuntime);
     const ruleProposalRuntime = new StandaloneRuleProposalRuntime(
       process.env.ESCALATOR_DATABASE_URL ?? "",
       db.workspaceId,
@@ -368,6 +396,7 @@ export async function createApp(): Promise<StandaloneApp> {
       investigationDeployment,
       () => processFaults.record("loop.failed", { loop: "rule_proposals" }),
     );
+    created.unshift(ruleProposalRuntime);
 
     const deployCommands = new DeploymentCommands(
       new DeploymentAccess<CoverageTransaction>(deployRepo, isLocalScope),
@@ -498,8 +527,8 @@ export async function createApp(): Promise<StandaloneApp> {
       ],
     });
   } catch (error) {
-    await retentionResources?.onApplicationShutdown().catch(() => {});
-    await db.onApplicationShutdown().catch(() => {});
+    for (const resource of created)
+      await resource.onApplicationShutdown().catch(() => {});
     throw error;
   }
 }

@@ -1,3 +1,4 @@
+import { STATUS_CODES } from "node:http";
 import type { Express, NextFunction, Request, Response } from "express";
 import type { ProviderRoute } from "@bitsentry-escalator/features/application";
 import type { OperationalHealthController } from "../health/health.controller.js";
@@ -18,36 +19,58 @@ export interface HttpControllers {
   ack: EscalatorAcknowledgementController;
 }
 
+export type HttpRouteErrorReporter = (error: unknown, route: string) => void;
+
 const wrap =
-  (fn: (req: Request, res: Response) => unknown) =>
+  (route: string, fn: (req: Request, res: Response) => unknown) =>
   (req: Request, res: Response, next: NextFunction) => {
+    res.locals.escalatorRoute = route;
     Promise.resolve(fn(req, res)).catch(next);
   };
 
 const param = (value: string | string[] | undefined): string =>
   Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 
+function clientErrorStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate =
+    (error as { statusCode?: unknown; status?: unknown }).statusCode ??
+    (error as { status?: unknown }).status;
+  return typeof candidate === "number" &&
+    Number.isInteger(candidate) &&
+    candidate >= 400 &&
+    candidate < 500
+    ? candidate
+    : undefined;
+}
+
+const routeOf = (res: Response): string =>
+  typeof res.locals.escalatorRoute === "string"
+    ? res.locals.escalatorRoute
+    : "http.unknown";
+
 export function mountHttpRoutes(
   app: Express,
   controllers: HttpControllers,
+  onError?: HttpRouteErrorReporter,
 ): void {
   app.get("/health/live", (_req, res) => controllers.health.live(res));
   app.get(
     "/health/ready",
-    wrap((req, res) =>
+    wrap("http.health", (req, res) =>
       controllers.health.ready(req.headers.authorization, res),
     ),
   );
 
   app.post(
     "/v1/ingest/:sourceId",
-    wrap((req, res) =>
+    wrap("http.ingest", (req, res) =>
       controllers.ingest.accept(param(req.params.sourceId), req, res),
     ),
   );
   app.post(
     "/v1/ingest/providers/:provider/:reference",
-    wrap((req, res) =>
+    wrap("http.providerIngest", (req, res) =>
       controllers.providerIngest.accept(
         param(req.params.provider) as ProviderRoute,
         param(req.params.reference),
@@ -58,28 +81,30 @@ export function mountHttpRoutes(
   );
   app.post(
     "/v1/heartbeats/:probeId",
-    wrap((req, res) =>
+    wrap("http.heartbeats", (req, res) =>
       controllers.heartbeats.accept(param(req.params.probeId), req, res),
     ),
   );
 
   app.post(
     "/v1/deploys/start",
-    wrap((req, res) => controllers.deployments.start(req, res)),
+    wrap("http.deployments", (req, res) => controllers.deployments.start(req, res)),
   );
   app.post(
     "/v1/deploys/:id/finish",
-    wrap((req, res) =>
+    wrap("http.deployments", (req, res) =>
       controllers.deployments.finish(param(req.params.id), req, res),
     ),
   );
   app.post(
     "/v1/deploys/preflight",
-    wrap((req, res) => controllers.deployments.preflight(req, res)),
+    wrap("http.deployments", (req, res) =>
+      controllers.deployments.preflight(req, res),
+    ),
   );
   app.get(
     "/v1/deploys/:id/watch",
-    wrap((req, res) =>
+    wrap("http.deploymentWatch", (req, res) =>
       controllers.deploymentWatch.read(param(req.params.id), req, res),
     ),
   );
@@ -91,7 +116,7 @@ export function mountHttpRoutes(
   app.get("/ack/:workspaceId", (_req, res) => controllers.ack.view(res));
   app.get(
     "/ack/:workspaceId/state",
-    wrap(async (req, res) => {
+    wrap("http.ack", async (req, res) => {
       const body = await controllers.ack.preview(
         param(req.params.workspaceId),
         req.headers.authorization,
@@ -102,7 +127,7 @@ export function mountHttpRoutes(
   );
   app.post(
     "/ack/:workspaceId/state",
-    wrap(async (req, res) => {
+    wrap("http.ack", async (req, res) => {
       const body = await controllers.ack.acknowledge(
         param(req.params.workspaceId),
         req.headers.authorization,
@@ -114,15 +139,27 @@ export function mountHttpRoutes(
 
   app.use((req, res) => {
     res.status(404).json({
-      message: `Cannot ${req.method} ${req.path}`,
+      message: `Cannot ${req.method} ${req.originalUrl}`,
       error: "Not Found",
       statusCode: 404,
     });
   });
 
   app.use(
-    (_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      if (res.headersSent) return;
+    (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+      const status = clientErrorStatus(err);
+      if (status === undefined) onError?.(err, routeOf(res));
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      if (status !== undefined) {
+        res.status(status).json({
+          statusCode: status,
+          message: STATUS_CODES[status] ?? "Bad Request",
+        });
+        return;
+      }
       res.status(500).json({
         statusCode: 500,
         message: "Internal server error",

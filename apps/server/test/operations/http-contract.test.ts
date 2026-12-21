@@ -55,18 +55,31 @@ function makeControllers(overrides?: {
   };
 }
 
-test("direct Express host preserves Nest HTTP status codes, JSON 404/500 bodies, and static web order", async () => {
+test("direct Express host preserves Nest HTTP status codes, JSON 404/500 bodies, error reporting, and static web order", async () => {
   const webDir = mkdtempSync(join(tmpdir(), "escalator-http-contract-"));
   writeFileSync(join(webDir, "index.html"), "<!doctype html><title>UI</title>");
+  const reported: { route: string; message: string }[] = [];
   const app = express();
   app.use("/v1/ingest", (req, _res, next) => {
     req.body = Buffer.from("{}");
     next();
   });
+  app.get("/test-client-error", (_req, _res, next) => {
+    const err = Object.assign(new Error("internal-file-path-not-leaked"), {
+      statusCode: 416,
+    });
+    next(err);
+  });
   const host = createStandaloneAppHost(
     app,
     makeControllers({ throwOnIngest: true }),
     { bootstraps: [], destroys: [], shutdowns: [] },
+    (error, route) => {
+      reported.push({
+        route,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    },
   );
   await mountStaticWeb(host.express, webDir);
   const server = await host.listen(0, "127.0.0.1");
@@ -84,14 +97,26 @@ test("direct Express host preserves Nest HTTP status codes, JSON 404/500 bodies,
     assert.equal(ackPost.status, 201);
     assert.deepEqual(await ackPost.json(), { method: "POST", ws: "ws-1" });
 
-    const miss = await fetch(`${base}/v1/does-not-exist`, { method: "POST" });
+    const miss = await fetch(`${base}/v1/does-not-exist?foo=1`, {
+      method: "POST",
+    });
     assert.equal(miss.status, 404);
     assert.match(miss.headers.get("content-type") ?? "", /application\/json/);
     assert.deepEqual(await miss.json(), {
-      message: "Cannot POST /v1/does-not-exist",
+      message: "Cannot POST /v1/does-not-exist?foo=1",
       error: "Not Found",
       statusCode: 404,
     });
+
+    const clientErr = await fetch(`${base}/test-client-error`);
+    assert.equal(clientErr.status, 416);
+    const clientErrText = await clientErr.text();
+    assert.equal(clientErrText.includes("internal-file-path-not-leaked"), false);
+    assert.deepEqual(JSON.parse(clientErrText), {
+      statusCode: 416,
+      message: "Range Not Satisfiable",
+    });
+    assert.equal(reported.length, 0);
 
     const boom = await fetch(`${base}/v1/ingest/src-1`, { method: "POST" });
     assert.equal(boom.status, 500);
@@ -101,6 +126,9 @@ test("direct Express host preserves Nest HTTP status codes, JSON 404/500 bodies,
       statusCode: 500,
       message: "Internal server error",
     });
+    assert.deepEqual(reported, [
+      { route: "http.ingest", message: "secret-stack-detail-do-not-leak" },
+    ]);
 
     const shell = await fetch(`${base}/`, {
       headers: { Accept: "text/html" },
@@ -111,6 +139,44 @@ test("direct Express host preserves Nest HTTP status codes, JSON 404/500 bodies,
     await host.close();
     rmSync(webDir, { recursive: true, force: true });
   }
+});
+
+test("host shutdown still closes HTTP server and database pool if a destroy hook fails", async () => {
+  const events: string[] = [];
+  const host = createStandaloneAppHost(express(), makeControllers(), {
+    bootstraps: [],
+    destroys: [
+      {
+        onModuleDestroy: async () => {
+          events.push("destroy:boom");
+          throw new Error("destroy failed");
+        },
+      },
+      {
+        onModuleDestroy: async () => {
+          events.push("destroy:second");
+        },
+      },
+    ],
+    shutdowns: [
+      {
+        onApplicationShutdown: async () => {
+          events.push("shutdown:db");
+        },
+      },
+    ],
+  });
+  const server = await host.listen(0, "127.0.0.1");
+  server.once("close", () => {
+    events.push("http:closed");
+  });
+  await assert.rejects(() => host.close(), /destroy failed/);
+  assert.deepEqual(events, [
+    "destroy:boom",
+    "destroy:second",
+    "http:closed",
+    "shutdown:db",
+  ]);
 });
 
 test("host starts background loops only on listen and shuts down runtimes before closing the database pool", async () => {

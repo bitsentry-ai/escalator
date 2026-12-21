@@ -218,9 +218,10 @@ const buildDetectionTx = (
   guard: TransactionGuard,
   scope: WorkspaceId,
   repos: RepositoryConnections,
+  paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard),
 ) => {
   const configuration = configurationTransaction(
-    pagingTransaction(base, postgresPagingStore(db, scope, repos), guard),
+    paging,
     postgresConfigurationStore(db, scope),
     guard,
   );
@@ -500,7 +501,14 @@ export class PostgresDeploymentWatchRuntimeRepository
   constructor(pool: Pool, repos = new RepositoryConnections()) {
     super(pool, (base, db, guard, scope) => {
       const paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard);
-      const { signals, detection } = buildDetectionTx(base, db, guard, scope, repos);
+      const { signals, detection } = buildDetectionTx(
+        base,
+        db,
+        guard,
+        scope,
+        repos,
+        paging,
+      );
       const coverage = coverageTransaction(
         deploymentTransaction(paging, postgresDeploymentStore(db, scope), guard),
         postgresCoverageStore(db, scope),
@@ -713,6 +721,16 @@ export class PostgresRuleCatalogRepository
                 [scope, id],
               );
               return rows.rowCount === 1 ? base.responders.get(id) : undefined;
+            }),
+          getMany: (ids: readonly Parameters<typeof base.responders.get>[0][]) =>
+            guard.operation(async () => {
+              const unique = [...new Set(ids)].sort();
+              if (!unique.length || !base.responders.getMany) return new Map();
+              await db.query(
+                "SELECT id FROM escalator_responder WHERE workspace_id=$1 AND id = ANY($2::text[]) ORDER BY id FOR SHARE",
+                [scope, unique],
+              );
+              return base.responders.getMany(unique);
             }),
         },
       };
