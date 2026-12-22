@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
+import {
+  createServer,
+  connect as connectTcp,
+  type AddressInfo,
+} from "node:net";
+import { createInterface } from "node:readline";
 import type { TLSSocket, ConnectionOptions } from "node:tls";
 import type { createTransport } from "nodemailer";
 import { PublicSmtpTransport } from "../src/adapters/channels/smtp-transport.js";
@@ -147,6 +153,63 @@ test("SMTP abort destroys the actual connection and cannot later accept a comple
   assert.equal(await result, "unknown");
   assert.equal(f.state().destroyed, true);
   f.resolve({ accepted: [credentials.to], rejected: [] });
+});
+test("SMTP delivers a page without writing its content, address or login to a log", async (t) => {
+  const received: string[] = [];
+  const server = createServer((client) => {
+    let reply: (line: string) => string | undefined = (line) => command(line);
+    const command = (line: string): string => {
+      if (line.startsWith("EHLO"))
+        return "250-smtp.example.com\r\n250 AUTH LOGIN";
+      if (line === "AUTH LOGIN") {
+        reply = () => {
+          reply = () => {
+            reply = command;
+            return "235 signed in";
+          };
+          return "334 UGFzc3dvcmQ6";
+        };
+        return "334 VXNlcm5hbWU6";
+      }
+      if (line === "DATA") {
+        reply = (content) => {
+          received.push(content);
+          if (content !== ".") return undefined;
+          reply = command;
+          return "250 queued";
+        };
+        return "354 go ahead";
+      }
+      return "250 ok";
+    };
+    client.write("220 ready\r\n");
+    client.on("error", () => undefined);
+    createInterface({ input: client }).on("line", (line) => {
+      const answer = reply(line);
+      if (answer) client.write(`${answer}\r\n`);
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const logged: unknown[] = [];
+  t.mock.method(console, "log", (...line: unknown[]) => logged.push(line));
+  const transport = new PublicSmtpTransport(
+    async () => [{ address: "8.8.8.8", family: 4 }],
+    () => {
+      const { port } = server.address() as AddressInfo;
+      const socket = connectTcp(port, "127.0.0.1") as TLSSocket;
+      socket.authorized = true;
+      socket.once("connect", () => socket.emit("secureConnect"));
+      return socket;
+    },
+  );
+  assert.equal(
+    await transport.send(credentials, message, new AbortController().signal),
+    "accepted",
+  );
+  assert.ok(received.includes("API down"));
+  assert.deepEqual(logged, []);
 });
 test("SMTP already-aborted operation opens no connection", async () => {
   const f = fixture();

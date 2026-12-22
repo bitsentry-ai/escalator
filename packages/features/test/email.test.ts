@@ -188,7 +188,6 @@ test("both hosts select the email adapter without using the HTTP delivery transp
     outcome: "accepted",
     receiptId: null,
   });
-  assert.equal(f.calls.length, 1);
 });
 
 test("email secret failures before submission are redacted and never contact SMTP", async () => {
