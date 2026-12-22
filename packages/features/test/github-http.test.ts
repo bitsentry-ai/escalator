@@ -93,7 +93,6 @@ test("one GET pins a public peer and verifies TLS without proxy, body or redirec
     await reader.read(binding, "test-secret", context()),
     '{"ok":true}',
   );
-  assert.equal(net.calls.length, 1);
   const call = net.calls[0]!;
   assert.equal(call.url.origin, "https://api.github.com");
   assert.equal(

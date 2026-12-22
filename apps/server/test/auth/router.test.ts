@@ -86,6 +86,7 @@ test("revoked sessions become anonymous and receive a usable CSRF token", async 
   const response = await f.caller.session();
   assert.equal(response.user, null);
   assert.match(response.csrf, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(response.csrf, "a".repeat(43));
   assert.equal(f.req.session.account, undefined);
 });
 test("login rotates session and registration rejects scope and role injection", async () => {
@@ -114,6 +115,7 @@ test("MFA routes require session proof; enabling rotates the session before retu
   f.req.session.account = { accountId: "owner", authVersion: 1 };
   const response = await f.caller.enableTotp({ token: "123456" });
   assert.deepEqual(response.recoveryCodes, ["one-use"]);
+  assert.notEqual(response.csrf, "a".repeat(43));
   assert.equal(f.req.session.account.authVersion, 2);
 });
 test("operator recovery destroys the current session and requires a fresh login", async () => {

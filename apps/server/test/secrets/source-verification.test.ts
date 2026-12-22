@@ -1,13 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import type { Pool } from "pg";
-import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
+import { fixtureToken, seedSignalFixture } from "@escalator-test/signals";
+import {
+  responderIdSchema,
+  signalSourceSchema,
+  workspaceIdSchema,
+} from "@bitsentry-escalator/features/contracts";
 import {
   SignalIngressError,
   type SourceVerificationUse,
 } from "@bitsentry-escalator/features/application";
+import { readMigrations } from "../../src/platform/database/migrate.js";
+import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
+import { scopedTransaction } from "../../src/platform/database/scoped.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
+import { PostgresSecretWriter } from "../../src/platform/secrets/postgres-secret.writer.js";
 import { PostgresSourceVerificationSecrets } from "../../src/platform/secrets/source-verification.store.js";
+import {
+  postgresFixture,
+  testDatabaseConfigured,
+} from "../database/postgres-fixture.js";
 import { batchReply } from "../support/pg-batch.js";
 function fixture() {
   const workspaceId = workspaceIdSchema.parse("workspace");
@@ -141,3 +156,86 @@ test("callback signature failures retain their safe classification while plainte
   );
   assert.ok(owned?.every((value) => value === 0));
 });
+
+test(
+  "PostgreSQL releases a source secret only to its own receiver, workspace and purpose",
+  {
+    skip: testDatabaseConfigured()
+      ? false
+      : "Not runtime-verified: no configured disposable PostgreSQL",
+  },
+  async () => {
+    const database = await postgresFixture(
+      await readMigrations(resolve("migrations")),
+    );
+    try {
+      const workspaceId = workspaceIdSchema.parse(randomUUID());
+      const signals = new PostgresSignalRepository(database.app);
+      await signals.transaction(workspaceId, seedSignalFixture);
+      const keys = SecretKeyRing.parse({
+        version: 1,
+        activeKeyId: "fixture",
+        keys: { fixture: Buffer.alloc(32, 1).toString("base64") },
+      });
+      const secret = await new PostgresSecretWriter(database.app, keys).create(
+        {
+          workspaceId,
+          responderId: responderIdSchema.parse("owner"),
+          role: "administrator",
+        },
+        "Sentry",
+        Buffer.from("verification-key"),
+      );
+      const use: SourceVerificationUse = {
+        workspaceId,
+        sourceId: "signed",
+        sourceVersion: 1,
+        grantId: "token",
+        receiverHash: "a".repeat(64),
+        secretId: secret.id,
+        signal: new AbortController().signal,
+      };
+      await signals.transaction(workspaceId, async (tx) => {
+        await tx.sources.insert(
+          signalSourceSchema.parse({
+            ...fixture().row.source,
+            id: use.sourceId,
+            workspaceId,
+            authSecretId: secret.id,
+            createdAt: tx.now,
+            updatedAt: tx.now,
+          }),
+        );
+        await tx.tokens.insert({
+          ...fixtureToken(tx, use.receiverHash),
+          sourceId: use.sourceId,
+        });
+      });
+      const store = new PostgresSourceVerificationSecrets(database.app, keys);
+      const read = (change: Partial<SourceVerificationUse> = {}) =>
+        store.withSecret({ ...use, ...change }, (bytes) =>
+          Buffer.from(bytes).toString(),
+        );
+      assert.equal(await read(), "verification-key");
+      for (const change of [
+        { receiverHash: "b".repeat(64) },
+        { workspaceId: workspaceIdSchema.parse("other") },
+        { sourceId: "source" },
+      ])
+        await assert.rejects(read(change), { code: "secret_unavailable" });
+      await scopedTransaction(
+        database.app,
+        workspaceId,
+        { statementTimeout: "5s", compatibility: "none" },
+        (client) =>
+          client.query(
+            "UPDATE escalator_secret SET purpose='authentication' WHERE id=$1",
+            [secret.id],
+          ),
+      );
+      await assert.rejects(read(), { code: "secret_unavailable" });
+    } finally {
+      await database.dispose();
+    }
+  },
+);

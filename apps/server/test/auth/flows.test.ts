@@ -66,13 +66,15 @@ function fixture() {
     async beginTotp() {
       return { uri: "otpauth://fixture" };
     },
-    async enableTotp(proof) {
+    async enableTotp(proof, token) {
+      if (token !== "123456") throw new AuthenticationError();
       return {
         proof: { ...proof, authVersion: 2 },
         recoveryCodes: ["one-use"],
       };
     },
-    async disableTotp(proof) {
+    async disableTotp(proof, factor) {
+      if (factor !== "recovery-code") throw new AuthenticationError();
       return { ...proof, authVersion: 2 };
     },
     async recover(digest, passwordHash) {
@@ -208,6 +210,10 @@ test("MFA changes require current session and password; confirmation returns rec
     proof: { ...proof, authVersion: 2 },
     recoveryCodes: ["one-use"],
   });
+  await assert.rejects(
+    f.service.disableTotp("local", proof, "wrong", "recovery-code"),
+    { code: "authentication_failed" },
+  );
   assert.deepEqual(
     await f.service.disableTotp("local", proof, "correct", "recovery-code"),
     { ...proof, authVersion: 2 },

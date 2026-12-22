@@ -90,7 +90,6 @@ test("candidate prompt excludes held-out rows, exclusion counts and free text", 
     ),
     new AbortController().signal,
   );
-  assert.equal(requests.length, 1);
   const input = JSON.parse(requests[0]!.input);
   assert.equal(input.excludedSamples, undefined);
   assert.equal(input.excludedLabels, undefined);

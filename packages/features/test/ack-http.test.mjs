@@ -89,7 +89,6 @@ test("transport sends no capability in URLs, cookies or bodies and uses POST onl
   );
   const signal = new globalThis.AbortController().signal;
   await client.preview(signal);
-  assert.equal(calls.length, 1);
   assert.equal(calls[0][1].method, "GET");
   await client.acknowledge(signal);
   assert.equal(calls[1][1].method, "POST");

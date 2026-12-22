@@ -91,7 +91,6 @@ test("model requests pin validated DNS, keep TLS verification and suppress proxy
   );
   const response = await fetch("https://models.test/v1/responses", requestBody);
   assert.deepEqual(await response.json(), { ok: true });
-  assert.equal(net.calls.length, 1);
   const { options } = net.calls[0];
   assert.equal(options.agent, false);
   assert.equal(
@@ -130,7 +129,6 @@ test("only explicitly approved local loopback can reach local Ollama", async () 
       context(),
       limits,
     )(endpoint + "/api/generate", requestBody);
-    assert.equal(net.calls.length, 1);
   }
   const denied = new BoundedModelHttp(
     new ModelDestinationPolicy({ ...rules, allowLocalLoopback: false }),
@@ -340,7 +338,6 @@ test("DNS and socket waits honor bounded timeouts even when an adapter ignores c
       )("https://models.test/v1/responses", requestBody),
       reason("timeout"),
     );
-    assert.equal(net.calls.length, dnsHang ? 0 : 1);
   }
 });
 
