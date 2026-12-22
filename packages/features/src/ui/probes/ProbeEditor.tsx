@@ -78,17 +78,6 @@ export function ProbeEditor({
           <time dateTime={initial.updatedAt}>{initial.updatedAt}</time>
         </p>
       )}
-      <SaveError
-        error={error}
-        onLoad={() =>
-          initial &&
-          void run(
-            async () => (await client.get({ id: initial.id })).probe,
-            onSaved,
-          )
-        }
-        t={t}
-      />
       <form onSubmit={(event) => void write(event)}>
         <fieldset style={styles.form} disabled={!canManage || saving}>
           <label style={styles.label}>
@@ -338,6 +327,17 @@ export function ProbeEditor({
           )}
         </fieldset>
       </form>
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial &&
+          void run(
+            async () => (await client.get({ id: initial.id })).probe,
+            onSaved,
+          )
+        }
+        t={t}
+      />
       {canManage && initial?.enabled && (
         <button
           style={styles.button}

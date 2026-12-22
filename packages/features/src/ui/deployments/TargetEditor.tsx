@@ -99,7 +99,6 @@ export function TargetEditor({
     >
       <h3>{t(initial ? "deploymentSetup.edit" : "deploymentSetup.create")}</h3>
       {!canActivate && <p>{t("deploymentSetup.unavailable")}</p>}
-      <SaveError error={error} onLoad={onLoad} t={t} />
       <fieldset disabled={pending} style={styles.form}>
         <label style={styles.label}>
           {t("deploymentSetup.name")}
@@ -173,6 +172,7 @@ export function TargetEditor({
           {t("deploymentSetup.cancel")}
         </button>
       </fieldset>
+      <SaveError error={error} onLoad={onLoad} t={t} />
     </form>
   );
 }

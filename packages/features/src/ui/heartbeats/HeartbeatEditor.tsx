@@ -51,17 +51,6 @@ export function HeartbeatEditor({
   return (
     <article style={styles.card}>
       <h2>{initial?.name ?? t("heartbeats.create")}</h2>
-      <SaveError
-        error={error}
-        onLoad={() =>
-          initial &&
-          void run(
-            async () => (await client.get({ id: initial.id })).probe,
-            onSaved,
-          )
-        }
-        t={t}
-      />
       <form onSubmit={(event) => void save(event)}>
         <fieldset style={styles.form} disabled={!canManage || pending}>
           <label style={styles.label}>
@@ -122,6 +111,17 @@ export function HeartbeatEditor({
           )}
         </fieldset>
       </form>
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial &&
+          void run(
+            async () => (await client.get({ id: initial.id })).probe,
+            onSaved,
+          )
+        }
+        t={t}
+      />
       {initial && (
         <p>
           {t("probes.version")} {initial.version}

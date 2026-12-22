@@ -98,6 +98,7 @@ export function ManagementScreen({
         style={styles.button}
         disabled={loading || opening}
         onClick={() => {
+          setOpenError(false);
           policies.refresh();
           availability.refresh();
           services.refresh();

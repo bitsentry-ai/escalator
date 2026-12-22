@@ -113,6 +113,7 @@ function Catalog({ client, scope, t }: RulesProps) {
           <li key={row.id}>
             <button
               type="button"
+              aria-pressed={selected === row.id}
               onClick={() => {
                 setSelected(row.id);
                 setCreating(false);

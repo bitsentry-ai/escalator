@@ -66,7 +66,6 @@ export function SettingsEditor({
             {t("investigationSettings.revision")}: {initial.profile.revision}
           </p>
         )}
-        <SaveError error={error} onLoad={onSaved} t={t} />
         <fieldset disabled={pending || !canManage} style={styles.form}>
           <legend>{t("investigationSettings.model")}</legend>
           <label>
@@ -210,6 +209,7 @@ export function SettingsEditor({
             </button>
           )}
         </fieldset>
+        <SaveError error={error} onLoad={onSaved} t={t} />
       </form>
     </section>
   );

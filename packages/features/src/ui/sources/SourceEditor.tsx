@@ -85,13 +85,6 @@ export function SourceEditor({
           {t("probes.version")} {initial.version} · {initial.kind}
         </p>
       )}
-      <SaveError
-        error={error}
-        onLoad={() =>
-          initial && void run(() => client.get({ id: initial.id }), onSaved)
-        }
-        t={t}
-      />
       <form onSubmit={(event) => void save(event)}>
         <fieldset disabled={!canManage || pending} style={styles.form}>
           <label style={styles.label}>
@@ -203,6 +196,13 @@ export function SourceEditor({
           )}
         </fieldset>
       </form>
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial && void run(() => client.get({ id: initial.id }), onSaved)
+        }
+        t={t}
+      />
       {initial?.intake && (
         <form onSubmit={(event) => void save(event, true)}>
           <fieldset disabled={!canManage || pending} style={styles.form}>

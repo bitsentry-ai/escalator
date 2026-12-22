@@ -4,7 +4,7 @@ import { styles } from "../incidents/styles.js";
 
 const CONFLICT = "conflict.message";
 /** Save state for an editor; `error` is a translation key. With `reloadable`, a
- * save refused because the item changed (HTTP 409) says so. */
+ * save refused because the item changed (HTTP 409) says so until it is loaded. */
 export function useSubmitState(failed: string, reloadable = false) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -31,7 +31,11 @@ export function useSubmitState(failed: string, reloadable = false) {
       const status = (cause as { data?: { httpStatus?: number } } | undefined)
         ?.data?.httpStatus;
       if (alive.current)
-        setError(reloadable && status === 409 ? CONFLICT : failed);
+        setError(
+          error === CONFLICT || (reloadable && status === 409)
+            ? CONFLICT
+            : failed,
+        );
     } finally {
       busy.current = false;
       if (alive.current) setPending(false);
