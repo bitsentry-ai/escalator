@@ -37,7 +37,9 @@ function sessionToken(result: unknown): string | undefined {
 /** Same-origin tRPC transport. Credentials/tokens stay in request bodies and memory. */
 export class LocalAuthClient {
   private csrf: string | undefined;
-  constructor(private readonly fetcher: typeof fetch = fetch) {}
+  constructor(
+    private readonly fetcher: typeof fetch = (...args) => fetch(...args),
+  ) {}
   private async mutationHeaders(): Promise<Record<string, string>> {
     if (!this.csrf) await this.session();
     // Without a session token the server rejects the mutation anyway.

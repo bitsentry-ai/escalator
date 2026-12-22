@@ -58,7 +58,7 @@ export function ProbesScreen({
           )}
           {selected && (
             <ProbeStatus
-              key={`${selected.id}:${selected.version}`}
+              key={`status:${selected.id}:${selected.version}`}
               client={client}
               id={selected.id}
               version={selected.version}

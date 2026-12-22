@@ -60,7 +60,7 @@ export function HeartbeatsScreen({
           )}
           {canManage && selected && (
             <HeartbeatGrants
-              key={`${selected.id}:${selected.version}`}
+              key={`grants:${selected.id}:${selected.version}`}
               source={selected}
               client={client}
               t={t}
@@ -68,7 +68,7 @@ export function HeartbeatsScreen({
           )}
           {selected && (
             <HeartbeatStatus
-              key={`${selected.id}:${selected.version}`}
+              key={`status:${selected.id}:${selected.version}`}
               client={client}
               id={selected.id}
               version={selected.version}

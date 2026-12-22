@@ -64,7 +64,7 @@ export function SourcesScreen({
             )}
             {canManage && selected && !managed && (
               <SourceGrants
-                key={`${selected.id}:${selected.version}`}
+                key={`grants:${selected.id}:${selected.version}`}
                 source={selected}
                 client={client}
                 t={t}
