@@ -191,6 +191,10 @@ test("a restart pages every overdue step in policy order and only the newest fal
       const step = (await tx.steps.get(delivery.stepId))!;
       paged.push([step.logicalStepId, delivery.recipientId]);
     });
+    await f.repository.foundation.settle(send, {
+      state: "completed",
+      outcome: "accepted",
+    });
   }
   assert.deepEqual(paged, [
     ["step-0", "primary"],

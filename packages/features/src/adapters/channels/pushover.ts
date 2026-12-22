@@ -64,13 +64,17 @@ export class PushoverChannel implements ReceiptChannel {
     retrySeconds: number;
     expireSeconds: number;
   }>;
-  private readonly http: ChannelHttpTransport;
+  private readonly secrets: SecretStore;
   constructor(
-    private readonly secrets: SecretStore,
-    http: ChannelHttpTransport,
+    secrets: SecretStore,
+    private readonly http: ChannelHttpTransport,
     emergency: { retrySeconds: number; expireSeconds: number },
   ) {
-    this.http = { send: (request) => inTurn(() => http.send(request)) };
+    // The secret store checks the claim, so an acknowledgement during the wait still stops the send.
+    this.secrets = {
+      withSecret: (use, consume) =>
+        inTurn(() => secrets.withSecret(use, consume)),
+    };
     this.emergency = Object.freeze(
       z
         .strictObject({
