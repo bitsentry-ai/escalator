@@ -156,6 +156,10 @@ export function ContactsScreen({
             setSelected(undefined);
             contacts.refresh();
           }}
+          onLoad={(value) => {
+            setSelected(value);
+            contacts.refresh();
+          }}
         />
       )}
       {canManage && available && (

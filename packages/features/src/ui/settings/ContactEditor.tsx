@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   writeContactSchema,
   pagingChannelSchema,
@@ -9,6 +9,11 @@ import {
 } from "../../contracts/index.js";
 import type { PagingSettingsClient } from "../settings-client.js";
 import { styles } from "../incidents/styles.js";
+import {
+  readFromList,
+  SaveError,
+  useSubmitState,
+} from "../shared/editor-helpers.js";
 import { channelLabel } from "./channel-label.js";
 export function ContactEditor({
   initial,
@@ -16,14 +21,16 @@ export function ContactEditor({
   secrets,
   client,
   onSaved,
+  onLoad,
   onCancel,
   t,
 }: {
   initial?: ConfiguredContact;
   responders: Responder[];
   secrets: ChannelSecretOptions["items"];
-  client: Pick<PagingSettingsClient, "writeContact">;
+  client: Pick<PagingSettingsClient, "contacts" | "writeContact">;
   onSaved: () => void;
+  onLoad: (value: ConfiguredContact) => void;
   onCancel: () => void;
   t: (key: string) => string;
 }) {
@@ -48,40 +55,19 @@ export function ContactEditor({
           expectedVersion: null,
         },
   );
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const generation = useRef(0);
-  const busy = useRef(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
+  const { pending, error, run } = useSubmitState(
+    "settings.saveError",
+    Boolean(initial),
   );
-  async function save() {
-    if (busy.current) return;
-    const current = generation.current;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      await client.writeContact(writeContactSchema.parse(draft));
-      if (current === generation.current) onSaved();
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
-  }
   return (
     <section style={styles.card}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          void run(
+            async () => client.writeContact(writeContactSchema.parse(draft)),
+            onSaved,
+          );
         }}
       >
         <fieldset disabled={pending} style={styles.form}>
@@ -200,7 +186,14 @@ export function ContactEditor({
         {t("settings.discard")}
       </button>
       {pending && <p role="status">{t("settings.saving")}</p>}
-      {error && <p role="alert">{t("settings.saveError")}</p>}
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial &&
+          void run(() => readFromList(client.contacts, initial.id), onLoad)
+        }
+        t={t}
+      />
     </section>
   );
 }

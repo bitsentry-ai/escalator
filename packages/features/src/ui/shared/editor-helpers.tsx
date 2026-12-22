@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { Environment, Service } from "../../contracts/index.js";
 import { styles } from "../incidents/styles.js";
 
-export function useSubmitState<E = boolean>(initialError: E) {
+const CONFLICT = "conflict.message";
+/** Save state for an editor; `error` is a translation key. With `reloadable`, a
+ * save refused because the item changed (HTTP 409) says so until it is loaded. */
+export function useSubmitState(failed: string, reloadable = false) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<E>(initialError);
+  const [error, setError] = useState<string>();
   const busy = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -16,23 +19,69 @@ export function useSubmitState<E = boolean>(initialError: E) {
   async function run<T>(
     work: () => Promise<T>,
     onSuccess: (value: T) => void,
-    onFailure: E,
   ): Promise<void> {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    setError(initialError);
+    setError(undefined);
     try {
       const value = await work();
       if (alive.current) onSuccess(value);
-    } catch {
-      if (alive.current) setError(onFailure);
+    } catch (cause) {
+      const status = (cause as { data?: { httpStatus?: number } } | undefined)
+        ?.data?.httpStatus;
+      if (alive.current)
+        setError(
+          error === CONFLICT || (reloadable && status === 409)
+            ? CONFLICT
+            : failed,
+        );
     } finally {
       busy.current = false;
       if (alive.current) setPending(false);
     }
   }
   return { pending, error, setError, run };
+}
+
+export function SaveError({
+  error,
+  onLoad,
+  t,
+}: {
+  error: string | undefined;
+  onLoad: () => void;
+  t: (key: string) => string;
+}) {
+  if (!error) return null;
+  return (
+    <div role="alert">
+      <p>{t(error)}</p>
+      {error === CONFLICT && (
+        <button type="button" style={styles.button} onClick={onLoad}>
+          {t("conflict.load")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Contacts and working hours have no read by id, so page through their list. */
+export async function readFromList<T extends { id: string }>(
+  list: (page: {
+    limit: number;
+    after?: string;
+  }) => Promise<{ items: T[]; next: string | null }>,
+  id: string,
+): Promise<T> {
+  let after: string | undefined;
+  for (;;) {
+    const page = await list({ limit: 50, after });
+    const found = page.items.find((item) => item.id === id);
+    if (found) return found;
+    if (!page.next) throw new Error("Item not found");
+    after = page.next;
+  }
 }
 
 export function ServiceEnvironmentFields({

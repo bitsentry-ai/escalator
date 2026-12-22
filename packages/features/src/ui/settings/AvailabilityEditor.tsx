@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   writeAvailabilitySchema,
   type Availability,
@@ -6,6 +6,11 @@ import {
 } from "../../contracts/index.js";
 import type { PagingSettingsClient } from "../settings-client.js";
 import { styles } from "../incidents/styles.js";
+import {
+  readFromList,
+  SaveError,
+  useSubmitState,
+} from "../shared/editor-helpers.js";
 const time = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 const minute = (value: string) => {
@@ -19,14 +24,16 @@ export function AvailabilityEditor({
   client,
   canManage,
   onSaved,
+  onLoad,
   onCancel,
   t,
 }: {
   canManage: boolean;
   initial?: Availability;
   responders: Responder[];
-  client: Pick<PagingSettingsClient, "writeAvailability">;
+  client: Pick<PagingSettingsClient, "availability" | "writeAvailability">;
   onSaved: () => void;
+  onLoad: (value: Availability) => void;
   onCancel: () => void;
   t: (key: string) => string;
 }) {
@@ -40,51 +47,35 @@ export function AvailabilityEditor({
       end: time(window.endMinute),
     })),
   );
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const generation = useRef(0);
-  const busy = useRef(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
+  const { pending, error, run } = useSubmitState(
+    "settings.saveError",
+    Boolean(initial),
   );
-  async function save() {
-    if (busy.current || !canManage) return;
-    const current = generation.current;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      await client.writeAvailability(
-        writeAvailabilitySchema.parse({
-          id: person,
-          timeZone: zone,
-          expectedVersion: initial?.version ?? null,
-          windows: windows.map((window) => ({
-            weekdays: window.weekdays,
-            startMinute: minute(window.start),
-            endMinute: minute(window.end),
-          })),
-        }),
-      );
-      if (current === generation.current) onSaved();
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+  function save() {
+    if (!canManage) return;
+    void run(
+      async () =>
+        client.writeAvailability(
+          writeAvailabilitySchema.parse({
+            id: person,
+            timeZone: zone,
+            expectedVersion: initial?.version ?? null,
+            windows: windows.map((window) => ({
+              weekdays: window.weekdays,
+              startMinute: minute(window.start),
+              endMinute: minute(window.end),
+            })),
+          }),
+        ),
+      onSaved,
+    );
   }
   return (
     <section style={styles.card}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          save();
         }}
       >
         <fieldset disabled={pending || !canManage} style={styles.form}>
@@ -243,7 +234,14 @@ export function AvailabilityEditor({
         {t(canManage ? "settings.discard" : "settings.close")}
       </button>
       {pending && <p role="status">{t("settings.saving")}</p>}
-      {error && <p role="alert">{t("settings.saveError")}</p>}
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial &&
+          void run(() => readFromList(client.availability, initial.id), onLoad)
+        }
+        t={t}
+      />
     </section>
   );
 }

@@ -8,7 +8,7 @@ import {
 import { Choice } from "../labels/Choice.js";
 import { styles } from "../incidents/styles.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 const numberFields = [
   "windowSeconds",
   "stepSeconds",
@@ -71,7 +71,7 @@ export function RuleEditor({
     recoverySeconds: String(d?.recoverySeconds ?? 0),
     cooldownSeconds: String(d?.cooldownSeconds ?? 0),
   });
-  const action = useRuleAction();
+  const action = useSubmitState("rules.actionError", Boolean(view));
   const sources = useCallback(
     async (page: IncidentPageInput) => {
       const result = await client.sources(
@@ -300,7 +300,11 @@ export function RuleEditor({
           {t("rules.saveDraft")}
         </button>
       </fieldset>
-      {action.error && <p role="alert">{t("rules.actionError")}</p>}
+      <SaveError
+        error={action.error}
+        onLoad={() => view && onSaved(view.entry.id)}
+        t={t}
+      />
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   writeScheduleSchema,
   responderIdSchema,
@@ -8,6 +8,7 @@ import {
 } from "../../contracts/index.js";
 import type { OnCallClient } from "../oncall-client.js";
 import { styles } from "../incidents/styles.js";
+import { useSubmitState } from "../shared/editor-helpers.js";
 import { RotationEditor } from "./RotationEditor.js";
 import { OverrideEditor } from "./OverrideEditor.js";
 import { CoveragePreview } from "./CoveragePreview.js";
@@ -59,46 +60,30 @@ export function ScheduleEditor({
         },
   );
   const [dirty, setDirty] = useState(!initial);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const generation = useRef(0);
-  const busy = useRef(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
+  const { pending, error, setError, run } = useSubmitState(
+    "oncall.saveError",
+    snapshot !== undefined,
   );
   function change(next: Draft) {
     setDraft(next);
     setDirty(true);
-    setError(false);
+    setError(undefined);
   }
-  async function run(save: boolean) {
-    if (busy.current || (save && !canManage)) return;
-    const current = generation.current;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      const value = save
-        ? await client.writeSchedule(writeScheduleSchema.parse(draft))
-        : await client.schedule({ id: draft.id });
-      if (current === generation.current) {
-        setDraft(fromSchedule(value));
-        setSnapshot(value);
-        setDirty(false);
-        onSaved(value);
-      }
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+  function loaded(value: Schedule) {
+    setDraft(fromSchedule(value));
+    setSnapshot(value);
+    setDirty(false);
+    onSaved(value);
   }
+  function save() {
+    if (canManage)
+      void run(
+        async () => client.writeSchedule(writeScheduleSchema.parse(draft)),
+        loaded,
+      );
+  }
+  const reload = () =>
+    void run(() => client.schedule({ id: draft.id }), loaded);
   return (
     <section
       style={styles.card}
@@ -108,7 +93,7 @@ export function ScheduleEditor({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void run(true);
+          save();
         }}
       >
         <fieldset disabled={pending || !canManage}>
@@ -148,7 +133,7 @@ export function ScheduleEditor({
               ))}
             </select>
           </label>
-          <label style={styles.label}>
+          <label>
             <input
               style={styles.input}
               type="checkbox"
@@ -263,13 +248,13 @@ export function ScheduleEditor({
         </fieldset>
       </form>
       {pending && <p role="status">{t("oncall.loading")}</p>}
-      {error && <p role="alert">{t("oncall.saveError")}</p>}
+      {error && <p role="alert">{t(error)}</p>}
       {(snapshot || error) && (
         <button
           type="button"
           style={styles.button}
           disabled={pending}
-          onClick={() => void run(false)}
+          onClick={reload}
         >
           {dirty ? t("oncall.discardReload") : t("oncall.reload")}
         </button>

@@ -9,7 +9,7 @@ import {
 import { Choice } from "../labels/Choice.js";
 import { styles } from "../incidents/styles.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { useSubmitState } from "../shared/editor-helpers.js";
 export function RuleImport({
   client,
   scope,
@@ -18,7 +18,7 @@ export function RuleImport({
 }: RulesProps & { onSaved: (id: string) => void }) {
   const [document, setDocument] = useState<PortableRule | null>(null),
     [source, setSource] = useState("");
-  const action = useRuleAction(),
+  const action = useSubmitState("rules.importError"),
     kind = document?.rule.selector.kind;
   const sources = useCallback(
     async (page: IncidentPageInput) => {
@@ -98,7 +98,7 @@ export function RuleImport({
           </button>
         </>
       )}
-      {action.error && <p role="alert">{t("rules.importError")}</p>}
+      {action.error && <p role="alert">{t(action.error)}</p>}
     </details>
   );
 }

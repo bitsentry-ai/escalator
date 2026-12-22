@@ -69,7 +69,7 @@ export const metricsClient = (c: LocalAuthClient) =>
 export const heartbeatsClient = (c: LocalAuthClient) =>
   bind<HeartbeatsClient>(c, { ...DETECT_Q, list: "heartbeats.list", get: "heartbeats.get", grants: "heartbeats.grants" }, { ...DETECT_M, create: "heartbeats.create", update: "heartbeats.update", disable: "heartbeats.disable", issueGrant: "heartbeats.issueGrant", revokeGrant: "heartbeats.revokeGrant" });
 export const sourcesClient = (c: LocalAuthClient) =>
-  bind<SourcesClient>(c, { ...MON_Q, list: "signals.list", grants: "signals.tokens" }, { ...MON_M, create: "signals.create", update: "signals.update", createProvider: "signals.createProvider", updateProvider: "signals.updateProvider", issueToken: "signals.issueToken", issueReceiver: "signals.issueReceiver", revoke: "signals.revokeToken" });
+  bind<SourcesClient>(c, { ...MON_Q, list: "signals.list", get: "signals.get", grants: "signals.tokens" }, { ...MON_M, create: "signals.create", update: "signals.update", createProvider: "signals.createProvider", updateProvider: "signals.updateProvider", issueToken: "signals.issueToken", issueReceiver: "signals.issueReceiver", revoke: "signals.revokeToken" });
 export const deploymentsClient = (c: LocalAuthClient) =>
   bind<DeploymentsClient>(c, { targets: "deployments.list", history: "deployments.history", detail: "deployments.detail", coverage: "deployments.coverage" });
 export const deploymentSettingsClient = (c: LocalAuthClient) =>

@@ -267,7 +267,7 @@ test("expiry is exclusive and current responder authorization is repeated", asyn
       ruleId: x.version.id,
       receiptId: receipt.id,
     }),
-    /expired/,
+    { code: "PRECONDITION_FAILED", message: "Rule review expired" },
   );
   x.control.now = at(22);
   x.control.revoked = true;

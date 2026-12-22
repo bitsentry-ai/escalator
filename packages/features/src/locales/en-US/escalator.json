@@ -38,7 +38,8 @@
     "login": "Login name",
     "displayName": "Display name",
     "timeZone": "Time zone",
-    "passwordHelp": "Use at least 12 characters. Spaces are preserved."
+    "passwordHelp": "Use at least 12 characters. Spaces are preserved.",
+    "language": "Language"
   },
   "services": {
     "title": "Services",
@@ -464,7 +465,8 @@
     "missedAt": "Recorded missed deadline",
     "none": "None recorded",
     "statusHelp": "An absent missed-deadline record does not prove current health. Compare the stored deadline and last accepted time, and monitor the application's readiness separately.",
-    "grantHelp": "Issue a token while the monitor is disabled, configure the sender using the documented heartbeat route, then enable monitoring. Expiry is checked by the server; an incorrect browser clock can cause rejection. Rotate by issuing a replacement before revoking the old token."
+    "grantHelp": "Issue a token while the monitor is disabled, configure the sender using the documented heartbeat route, then enable monitoring. Expiry is checked by the server; an incorrect browser clock can cause rejection. Rotate by issuing a replacement before revoking the old token.",
+    "disable": "Disable heartbeat"
   },
   "metrics": {
     "heading": "Metrics",
@@ -515,7 +517,8 @@
       "source_disabled": "Source disabled",
       "stale_window": "Sampling window expired"
     },
-    "differentVersion": "Different from the selected configuration"
+    "differentVersion": "Different from the selected configuration",
+    "disable": "Disable metric monitor"
   },
   "retention": {
     "heading": "Retention and coverage",
@@ -1100,5 +1103,9 @@
   "appError": {
     "message": "This screen failed to load. Reload the page.",
     "reload": "Reload page"
+  },
+  "conflict": {
+    "message": "Not saved. This was changed after you opened it. Load the new version, then make your change again.",
+    "load": "Load the new version"
   }
 }

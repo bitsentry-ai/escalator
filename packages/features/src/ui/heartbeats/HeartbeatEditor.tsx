@@ -4,6 +4,7 @@ import type { HeartbeatsClient } from "../heartbeats-client.js";
 import { styles } from "../incidents/styles.js";
 import { readHeartbeatForm } from "./form.js";
 import {
+  SaveError,
   ServiceEnvironmentFields,
   useSubmitState,
 } from "../shared/editor-helpers.js";
@@ -24,34 +25,32 @@ export function HeartbeatEditor({
   onSaved: (value: Heartbeat) => void;
   t: (key: string) => string;
 }) {
-  const { pending, error, run } = useSubmitState(false);
+  const { pending, error, run } = useSubmitState(
+    "sources.error",
+    Boolean(initial),
+  );
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManage) return;
     const data = new FormData(event.currentTarget);
-    await run(
-      () => {
-        const command = readHeartbeatForm(data, initial);
-        return command.kind === "create"
-          ? client.create(command.input)
-          : client.update(command.input);
-      },
-      onSaved,
-      true,
-    );
+    await run(() => {
+      const command = readHeartbeatForm(data, initial);
+      return command.kind === "create"
+        ? client.create(command.input)
+        : client.update(command.input);
+    }, onSaved);
   }
   async function disable() {
     if (!canManage || !initial) return;
     await run(
-      () => client.disable({ id: initial.id, expectedVersion: initial.version }),
+      () =>
+        client.disable({ id: initial.id, expectedVersion: initial.version }),
       onSaved,
-      true,
     );
   }
   return (
     <article style={styles.card}>
       <h2>{initial?.name ?? t("heartbeats.create")}</h2>
-      {error && <p role="alert">{t("sources.error")}</p>}
       <form onSubmit={(event) => void save(event)}>
         <fieldset style={styles.form} disabled={!canManage || pending}>
           <label style={styles.label}>
@@ -112,6 +111,17 @@ export function HeartbeatEditor({
           )}
         </fieldset>
       </form>
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial &&
+          void run(
+            async () => (await client.get({ id: initial.id })).probe,
+            onSaved,
+          )
+        }
+        t={t}
+      />
       {initial && (
         <p>
           {t("probes.version")} {initial.version}
@@ -123,7 +133,7 @@ export function HeartbeatEditor({
           disabled={pending}
           onClick={() => void disable()}
         >
-          {t("probes.disable")}
+          {t("heartbeats.disable")}
         </button>
       )}
       {pending && <p role="status">{t("settings.saving")}</p>}

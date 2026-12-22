@@ -6,6 +6,7 @@ import type {
 } from "../retention-client.js";
 import { CoveragePane } from "./CoveragePane.js";
 import { policyInput } from "./form.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 type Text = (key: string) => string;
 export function RetentionScreen({
   client,
@@ -95,33 +96,16 @@ function PolicyEditor({
 }) {
   const [days, setDays] = useState(String(data.effective.days)),
     [mib, setMib] = useState(String(data.effective.maxBytes / 1024 ** 2));
-  const [saving, setSaving] = useState(false),
-    [error, setError] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const { pending, error, run } = useSubmitState("retention.saveError", true);
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (saving || !canManage) return;
-        setSaving(true);
-        setError(false);
-        void Promise.resolve()
-          .then(() => client.update(policyInput(days, mib, data.configured)))
-          .then(() => {
-            if (alive.current) onSaved();
-          })
-          .catch(() => {
-            if (alive.current) setError(true);
-          })
-          .finally(() => {
-            if (alive.current) setSaving(false);
-          });
+        if (!canManage) return;
+        void run(
+          async () => client.update(policyInput(days, mib, data.configured)),
+          onSaved,
+        );
       }}
     >
       <h2>{t("retention.policy")}</h2>
@@ -129,7 +113,7 @@ function PolicyEditor({
         {t("retention.limits")}: {data.limits.days} {t("retention.days")},{" "}
         {data.limits.maxBytes / 1024 ** 2} MiB
       </p>
-      <fieldset disabled={!canManage || saving}>
+      <fieldset disabled={!canManage || pending}>
         <legend>{t("retention.effective")}</legend>
         <label>
           {t("retention.days")}{" "}
@@ -157,8 +141,8 @@ function PolicyEditor({
         </label>
         {canManage && <button type="submit">{t("retention.save")}</button>}
       </fieldset>
-      {saving && <p role="status">{t("sources.loading")}</p>}
-      {error && <p role="alert">{t("retention.saveError")}</p>}
+      {pending && <p role="status">{t("sources.loading")}</p>}
+      <SaveError error={error} onLoad={onSaved} t={t} />
     </form>
   );
 }

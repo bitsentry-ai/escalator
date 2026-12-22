@@ -93,3 +93,28 @@ test("the default transport calls the browser fetch as a plain function", async 
     globalThis.fetch = original;
   }
 });
+test("a refused request reports its status, and an ended session is announced once", async () => {
+  let status = 409;
+  let refusals = 0;
+  const client = new LocalAuthClient(async (url) =>
+    String(url).endsWith("session") && status === 409
+      ? response({ csrf, user: null })
+      : new Response("private-body", { status }),
+  );
+  client.onRefused = () => {
+    refusals++;
+    void client.session().catch(() => undefined);
+  };
+  const refused = (httpStatus: number) => ({
+    message: "Authentication request failed",
+    data: { httpStatus },
+  });
+  await client.session();
+  await assert.rejects(client.query("probes.get"), refused(409));
+  assert.equal(refusals, 0);
+  status = 403;
+  await assert.rejects(client.mutate("probes.update"), refused(403));
+  status = 401;
+  await assert.rejects(client.query("probes.get"), refused(401));
+  assert.equal(refusals, 1);
+});

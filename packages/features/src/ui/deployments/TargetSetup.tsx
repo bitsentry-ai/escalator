@@ -62,6 +62,7 @@ export function TargetSetup({
             setMode(null);
             onSaved();
           }}
+          onLoad={onSaved}
           onCancel={() => setMode(null)}
           t={t}
         />

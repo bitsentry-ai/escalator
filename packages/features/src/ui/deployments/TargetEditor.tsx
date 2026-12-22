@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   createDeploymentTargetSchema,
   updateDeploymentTargetSchema,
@@ -8,12 +8,14 @@ import type { DeploymentSettingsClient } from "../deployment-settings-client.js"
 import type { ProbeCollection, ProbePageInput } from "../probes-client.js";
 import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 type Text = (key: string) => string;
 export function TargetEditor({
   client,
   initial,
   canActivate,
   onSaved,
+  onLoad,
   onCancel,
   t,
 }: {
@@ -21,6 +23,7 @@ export function TargetEditor({
   initial?: DeploymentTarget;
   canActivate: boolean;
   onSaved: () => void;
+  onLoad: () => void;
   onCancel: () => void;
   t: Text;
 }) {
@@ -34,15 +37,9 @@ export function TargetEditor({
       String(initial?.timeoutSeconds ?? 600),
     ),
     [enabled, setEnabled] = useState(initial?.enabled ?? false);
-  const [pending, setPending] = useState(false),
-    [error, setError] = useState(false);
-  const generation = useRef(0),
-    busy = useRef(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [client],
+  const { pending, error, run } = useSubmitState(
+    "deploymentSetup.saveError",
+    Boolean(initial),
   );
   const services = useCallback(
     (page: ProbePageInput) => client.services(page),
@@ -64,56 +61,44 @@ export function TargetEditor({
     },
     [client, serviceId],
   );
-  async function save() {
-    if (busy.current || (enabled && !canActivate)) return;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    const current = generation.current;
-    try {
-      const fields = {
-        name,
-        enabled,
-        policyId,
-        timeoutSeconds: Number(timeout),
-      };
-      if (initial)
-        await client.update(
-          updateDeploymentTargetSchema.parse({
-            id: initial.id,
-            expectedRevision: initial.revision,
-            ...fields,
-          }),
-        );
-      else
-        await client.create(
-          createDeploymentTargetSchema.parse({
-            serviceId,
-            environmentId,
-            ...fields,
-          }),
-        );
-      if (current === generation.current) onSaved();
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+  function save() {
+    if (enabled && !canActivate) return;
+    const fields = {
+      name,
+      enabled,
+      policyId,
+      timeoutSeconds: Number(timeout),
+    };
+    void run<unknown>(
+      async () =>
+        initial
+          ? client.update(
+              updateDeploymentTargetSchema.parse({
+                id: initial.id,
+                expectedRevision: initial.revision,
+                ...fields,
+              }),
+            )
+          : client.create(
+              createDeploymentTargetSchema.parse({
+                serviceId,
+                environmentId,
+                ...fields,
+              }),
+            ),
+      onSaved,
+    );
   }
   return (
     <form
       style={styles.card}
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        save();
       }}
     >
       <h3>{t(initial ? "deploymentSetup.edit" : "deploymentSetup.create")}</h3>
       {!canActivate && <p>{t("deploymentSetup.unavailable")}</p>}
-      {error && <p role="alert">{t("deploymentSetup.saveError")}</p>}
       <fieldset disabled={pending} style={styles.form}>
         <label style={styles.label}>
           {t("deploymentSetup.name")}
@@ -187,6 +172,7 @@ export function TargetEditor({
           {t("deploymentSetup.cancel")}
         </button>
       </fieldset>
+      <SaveError error={error} onLoad={onLoad} t={t} />
     </form>
   );
 }
