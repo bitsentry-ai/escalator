@@ -73,7 +73,7 @@ export function evaluateHealth(
   const ages = progress.laneAgeMs;
   const known =
     ages.length > 0 &&
-    ages.length <= 65 &&
+    ages.length <= 72 &&
     ages.every((age) => age !== null && Number.isFinite(age) && age >= 0);
   const schedulerMaxAgeMs = known ? Math.max(...(ages as number[])) : null;
   if (!progress.running || schedulerMaxAgeMs === null)

@@ -81,6 +81,26 @@ test("Pushover returns only receipt output and snapshots retry configuration", a
   assert.equal(body.get("user"), userKey);
   assert.equal(body.get("url"), notification.acknowledgementUrl);
 });
+test("Pushover gets at most two requests at a time and every waiting page goes out", async () => {
+  let active = 0;
+  let most = 0;
+  const f = fixture(credential, []);
+  const http = {
+    async send() {
+      most = Math.max(most, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active--;
+      return accepted;
+    },
+  };
+  const results = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      new PushoverChannel(f.secrets, http, timing).send(notification, f.use),
+    ),
+  );
+  assert.ok(results.every(({ outcome }) => outcome === "accepted"));
+  assert.equal(most, 2);
+});
 test("Pushover ambiguous outcomes stay unknown, including loss after provider acceptance", async () => {
   for (const response of [
     new Error("sensitive URL and token"),

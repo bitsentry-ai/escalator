@@ -12,7 +12,7 @@ export function nextSetupStep(setup: DiagnosticsSetup): SetupMilestone | null {
 const sum = (counts: Record<string, number>) =>
   Object.values(counts).reduce((total, value) => total + value, 0);
 /** Failed work per kind, taking the larger of the stored 7-day count and the in-memory count.
- * A repeating job that used its retries is re-armed, so only the in-memory count sees it. */
+ * A repeating job or an escalation step that used its retries is re-armed, so only the in-memory count sees it. */
 function failedWork(
   inMemory: Record<string, number>,
   stored?: Record<string, number>,

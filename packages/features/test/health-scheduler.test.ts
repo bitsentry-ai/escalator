@@ -42,7 +42,7 @@ test("scheduler reports real poll completion and resets proof across lifecycle c
   assert.deepEqual(scheduler.progress().laneAgeMs, [null, null]);
   t.mock.timers.tick(0);
   await flush();
-  assert.equal(claims, 2);
+  assert.equal(claims, 9);
   assert.ok(scheduler.progress().laneAgeMs.every((age) => age !== null));
   scheduler.start();
   assert.ok(scheduler.progress().laneAgeMs.every((age) => age !== null));

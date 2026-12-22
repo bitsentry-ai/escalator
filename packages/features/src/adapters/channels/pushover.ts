@@ -44,17 +44,33 @@ function json(body: string): unknown {
   if (body.length > 65_536) throw new Error("Oversized provider response");
   return JSON.parse(body) as unknown;
 }
+let active = 0;
+const waiting: (() => void)[] = [];
+/** Pushover asks every client for at most two requests at a time. */
+async function inTurn<T>(request: () => Promise<T>): Promise<T> {
+  if (active < 2) active++;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await request();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
+  }
+}
 /** Credentials are read only inside the already-authorized secret callback. */
 export class PushoverChannel implements ReceiptChannel {
   private readonly emergency: Readonly<{
     retrySeconds: number;
     expireSeconds: number;
   }>;
+  private readonly http: ChannelHttpTransport;
   constructor(
     private readonly secrets: SecretStore,
-    private readonly http: ChannelHttpTransport,
+    http: ChannelHttpTransport,
     emergency: { retrySeconds: number; expireSeconds: number },
   ) {
+    this.http = { send: (request) => inTurn(() => http.send(request)) };
     this.emergency = Object.freeze(
       z
         .strictObject({
