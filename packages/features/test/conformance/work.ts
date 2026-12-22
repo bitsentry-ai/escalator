@@ -103,18 +103,10 @@ export function workConformance(
       assert.ok(claims.every((lease) => lease?.id !== "second"));
       assert.ok(claims.some((lease) => lease?.id === "other"));
       assert.equal(await claim(fixture, scope), undefined);
-      await fixture.store.settle(first, {
-        state: "retry",
-        delayMs: 60_000,
-        outcome: "unknown",
-      });
-      // Its retry is due before the second step again, but holds nothing back.
-      await fixture.forceDue(first);
-      const rest = [await claim(fixture, scope), await claim(fixture, scope)];
-      assert.deepEqual(rest.map((lease) => lease?.id).sort(), [
-        "first",
-        "second",
-      ]);
+      // Only a first attempt holds the page back, so the second try blocks nothing.
+      await fixture.expire(first);
+      assert.equal((await claim(fixture, scope))?.id, "first");
+      assert.equal((await claim(fixture, scope))?.id, "second");
     },
   );
   scenario(
