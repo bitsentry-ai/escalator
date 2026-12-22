@@ -37,6 +37,8 @@ function sessionToken(result: unknown): string | undefined {
 /** Same-origin tRPC transport. Credentials/tokens stay in request bodies and memory. */
 export class LocalAuthClient {
   private csrf: string | undefined;
+  /** Called once when the server refuses the session, to read it again. */
+  onRefused?: () => void;
   constructor(
     private readonly fetcher: typeof fetch = (...args) => fetch(...args),
   ) {}
@@ -66,9 +68,15 @@ export class LocalAuthClient {
       },
     );
     if (!response.ok) {
-      if (response.status === 401 || response.status === 403)
+      // An ended session answers 401 to a read and 403 to a write.
+      if (this.csrf && (response.status === 401 || response.status === 403)) {
         this.csrf = undefined;
-      throw new Error("Authentication request failed");
+        this.onRefused?.();
+      }
+      // The same shape as a tRPC client error, so shared screens can read it.
+      throw Object.assign(new Error("Authentication request failed"), {
+        data: { httpStatus: response.status },
+      });
     }
     const envelope = (await response.json()) as { result?: { data: unknown } };
     if (!envelope.result) throw new Error("Invalid authentication response");

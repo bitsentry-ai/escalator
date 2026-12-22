@@ -39,7 +39,7 @@ export function assertCurrentRuleReview(
     compareUtcTimestamps(now, receipt.createdAt) < 0 ||
     compareUtcTimestamps(now, receipt.expiresAt) >= 0
   )
-    throw new RuleRequestError("CONFLICT", "Rule review expired");
+    throw new RuleRequestError("PRECONDITION_FAILED", "Rule review expired");
   if (JSON.stringify(receipt.fingerprint) !== JSON.stringify(current))
     throw new RuleRequestError(
       "CONFLICT",

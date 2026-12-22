@@ -40,7 +40,7 @@ export function Choice({
         </select>
       </label>
       {list.loading && <p role="status">{t("sources.loading")}</p>}
-      {list.error && <p role="alert">{t("labels.loadError")}</p>}
+      {list.error && <p role="alert">{t("deploymentSetup.optionsError")}</p>}
       {list.error && (
         <button type="button" onClick={list.refresh}>
           {t("sources.refresh")}

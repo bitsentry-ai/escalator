@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ProbePageInput } from "../probes-client.js";
 import { useIncidentCollection as useCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { useSubmitState } from "./editor-helpers.js";
 
 export interface GrantSummary {
   id: string;
@@ -18,7 +19,6 @@ export interface IssuedGrantValue {
 
 /** Mounted only for administrators. Issued values live only in this component's memory. */
 export function TokenGrantPanel({
-  scopeKey,
   helpKey,
   issueDisabled = false,
   listGrants,
@@ -26,7 +26,6 @@ export function TokenGrantPanel({
   revokeGrant,
   t,
 }: {
-  scopeKey: readonly unknown[];
   helpKey: string;
   issueDisabled?: boolean;
   listGrants: (
@@ -43,43 +42,14 @@ export function TokenGrantPanel({
   const grants = useCollection(fetch);
   const [issued, setIssued] = useState<IssuedGrantValue>();
   const [days, setDays] = useState("30");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const generation = useRef(0);
-  const busy = useRef(false);
-  useEffect(() => {
-    generation.current++;
-    busy.current = false;
-    setIssued(undefined);
-    setPending(false);
-    setError(false);
-    return () => {
-      generation.current++;
-    };
-  }, scopeKey);
+  const { pending, error, run } = useSubmitState("sources.error");
 
-  async function write(id?: string) {
-    if (busy.current) return;
-    const current = generation.current;
-    busy.current = true;
-    setPending(true);
-    setError(false);
+  function write(work: () => Promise<IssuedGrantValue | undefined>) {
     setIssued(undefined);
-    try {
-      if (id) await revokeGrant(id);
-      else {
-        const result = await issueGrant(Number(days));
-        if (current === generation.current) setIssued(result);
-      }
-      if (current === generation.current) grants.refresh();
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+    void run(work, (value) => {
+      setIssued(value);
+      grants.refresh();
+    });
   }
 
   return (
@@ -89,7 +59,7 @@ export function TokenGrantPanel({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void write();
+          write(() => issueGrant(Number(days)));
         }}
       >
         <fieldset disabled={pending || issueDisabled}>
@@ -155,7 +125,12 @@ export function TokenGrantPanel({
               <button
                 style={styles.button}
                 disabled={pending}
-                onClick={() => void write(grant.id)}
+                onClick={() =>
+                  write(async () => {
+                    await revokeGrant(grant.id);
+                    return undefined;
+                  })
+                }
               >
                 {t("sources.revoke")}
               </button>

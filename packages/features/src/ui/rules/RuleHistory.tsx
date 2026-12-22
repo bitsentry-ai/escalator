@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import type { RuleActivationHistory } from "../../contracts/index.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { useSubmitState } from "../shared/editor-helpers.js";
 export function RuleHistory({ client, t, id }: RulesProps & { id: string }) {
   const [items, setItems] = useState<RuleActivationHistory[]>([]),
     [next, setNext] = useState<number | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
     [reload, setReload] = useState(0);
-  const action = useRuleAction();
+  const action = useSubmitState("rules.loadError");
   useEffect(() => {
     let current = true;
     setLoading(true);

@@ -5,8 +5,7 @@ import type {
   IncidentPageInput,
 } from "../../contracts/index.js";
 import type { InvestigationSettingsClient } from "../investigation-settings-client.js";
-import type { IncidentCollection } from "../incidents-client.js";
-import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
+import { Choice } from "../labels/Choice.js";
 import { SettingsEditor } from "./SettingsEditor.js";
 import { styles } from "../incidents/styles.js";
 type Text = (key: string) => string;
@@ -60,60 +59,6 @@ export function InvestigationSettingsScreen({
         />
       )}
     </section>
-  );
-}
-function Choice({
-  fetch,
-  label,
-  value,
-  onChange,
-  t,
-}: {
-  fetch: (
-    page: IncidentPageInput,
-  ) => Promise<IncidentCollection<{ id: string; name: string }>>;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  t: Text;
-}) {
-  const list = useIncidentCollection(fetch);
-  return (
-    <div>
-      <label>
-        {label}{" "}
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          disabled={list.loading || list.error}
-        >
-          <option value="">{t("deployments.choose")}</option>
-          {list.items.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {list.loading && <p role="status">{t("sources.loading")}</p>}
-      {list.error && (
-        <>
-          <p role="alert">{t("investigationSettings.loadError")}</p>
-          <button type="button" onClick={list.refresh}>
-            {t("sources.refresh")}
-          </button>
-        </>
-      )}
-      {list.next && (
-        <button
-          type="button"
-          disabled={list.loading}
-          onClick={() => void list.more()}
-        >
-          {t("deployments.more")}
-        </button>
-      )}
-    </div>
   );
 }
 function ScopeSettings({

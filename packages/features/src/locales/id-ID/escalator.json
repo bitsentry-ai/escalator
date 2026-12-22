@@ -38,7 +38,8 @@
     "login": "Nama masuk",
     "displayName": "Nama tampilan",
     "timeZone": "Zona waktu",
-    "passwordHelp": "Gunakan setidaknya 12 karakter. Spasi tetap dipertahankan."
+    "passwordHelp": "Gunakan setidaknya 12 karakter. Spasi tetap dipertahankan.",
+    "language": "Bahasa"
   },
   "services": {
     "title": "Layanan",
@@ -463,7 +464,8 @@
     "missedAt": "Tenggat terlewat yang tercatat",
     "none": "Tidak tercatat",
     "statusHelp": "Tidak adanya catatan tenggat terlewat tidak membuktikan kondisi saat ini. Bandingkan tenggat tersimpan dan waktu terakhir diterima, serta pantau kesiapan aplikasi secara terpisah.",
-    "grantHelp": "Terbitkan token saat monitor nonaktif, konfigurasikan pengirim menggunakan rute heartbeat yang didokumentasikan, lalu aktifkan pemantauan. Server memeriksa kedaluwarsa; jam browser yang salah dapat menyebabkan penolakan. Terbitkan pengganti sebelum mencabut token lama."
+    "grantHelp": "Terbitkan token saat monitor nonaktif, konfigurasikan pengirim menggunakan rute heartbeat yang didokumentasikan, lalu aktifkan pemantauan. Server memeriksa kedaluwarsa; jam browser yang salah dapat menyebabkan penolakan. Terbitkan pengganti sebelum mencabut token lama.",
+    "disable": "Nonaktifkan heartbeat"
   },
   "metrics": {
     "heading": "Metrik",
@@ -514,7 +516,8 @@
       "source_disabled": "Sumber dinonaktifkan",
       "stale_window": "Jendela sampel kedaluwarsa"
     },
-    "differentVersion": "Berbeda dari konfigurasi yang dipilih"
+    "differentVersion": "Berbeda dari konfigurasi yang dipilih",
+    "disable": "Nonaktifkan monitor metrik"
   },
   "retention": {
     "heading": "Retensi dan cakupan",
@@ -1099,5 +1102,9 @@
   "appError": {
     "message": "Layar ini gagal dimuat. Muat ulang halaman.",
     "reload": "Muat ulang halaman"
+  },
+  "conflict": {
+    "message": "Tidak tersimpan. Data ini diubah setelah Anda membukanya. Muat versi baru, lalu ulangi perubahan Anda.",
+    "load": "Muat versi baru"
   }
 }

@@ -7,7 +7,7 @@ import {
 } from "../../contracts/index.js";
 import { styles } from "../incidents/styles.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 import { RuleEditor } from "./RuleEditor.js";
 import { RuleEvidence } from "./RuleEvidence.js";
 import { RuleHistory } from "./RuleHistory.js";
@@ -35,8 +35,9 @@ export function RuleDetail({
     [mode, setMode] = useState<"shadow" | "active">("shadow"),
     [runId, setRunId] = useState(""),
     [eligibleRun, setEligibleRun] = useState("");
-  const action = useRuleAction();
+  const action = useSubmitState("rules.actionError", true);
   const refresh = () => {
+    action.setError(undefined);
     setReceipt(null);
     setRunId("");
     setEligibleRun("");
@@ -237,7 +238,7 @@ export function RuleDetail({
           )}
         </fieldset>
       )}
-      {action.error && <p role="alert">{t("rules.actionError")}</p>}
+      <SaveError error={action.error} onLoad={refresh} t={t} />
       <RuleHistory
         key={`history:${id}:${reload}`}
         client={client}

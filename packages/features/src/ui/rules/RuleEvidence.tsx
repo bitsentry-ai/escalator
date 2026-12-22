@@ -11,7 +11,7 @@ import {
 import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { useSubmitState } from "../shared/editor-helpers.js";
 import { RuleProposals } from "./RuleProposals.js";
 function utcInput(days: number) {
   return new Date(Math.floor(Date.now() / 60000) * 60000 - days * 86400000)
@@ -44,7 +44,7 @@ export function RuleEvidence({
     [loading, setLoading] = useState(false),
     [error, setError] = useState(false),
     [reload, setReload] = useState(0);
-  const action = useRuleAction();
+  const action = useSubmitState("rules.actionError");
   const fetch = useCallback(
     (page: IncidentPageInput) =>
       client.replays(

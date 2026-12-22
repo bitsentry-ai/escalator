@@ -23,7 +23,6 @@ export function SourceGrants({
   );
   return (
     <TokenGrantPanel
-      scopeKey={[client, source.id]}
       helpKey="sources.grantHelp"
       issueDisabled={!source.enabled}
       listGrants={listGrants}

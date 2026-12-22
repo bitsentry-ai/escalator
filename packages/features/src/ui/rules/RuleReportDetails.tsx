@@ -4,7 +4,7 @@ import type {
   RuleReportDetailInput,
 } from "../../contracts/index.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { useSubmitState } from "../shared/editor-helpers.js";
 type Props = Pick<RulesProps, "client" | "t"> & { runId: string };
 const sections = {
   episodes: "rules.episodes",
@@ -96,7 +96,7 @@ function DetailPage({
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
     [reload, setReload] = useState(0);
-  const action = useRuleAction();
+  const action = useSubmitState("rules.loadError");
   useEffect(() => {
     let current = true;
     setLoading(true);
