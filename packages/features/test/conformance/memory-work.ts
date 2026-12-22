@@ -142,7 +142,21 @@ export function memoryClaim(
       ((row.state === "pending" &&
         Date.parse(row.intent.dueAt) <= now.getTime()) ||
         (row.state === "running" &&
-          Date.parse(row.leaseExpiresAt!) <= now.getTime())),
+          Date.parse(row.leaseExpiresAt!) <= now.getTime())) &&
+      // A page waits for the first attempt of its earlier steps.
+      !(
+        row.queue === "outbox" &&
+        rows.some(
+          (earlier) =>
+            earlier.workspaceId === row.workspaceId &&
+            earlier.queue === "outbox" &&
+            ["pending 0", "running 1"].includes(
+              `${earlier.state} ${earlier.attempt}`,
+            ) &&
+            earlier.intent.payload.pageId === row.intent.payload.pageId &&
+            Date.parse(earlier.intent.dueAt) < Date.parse(row.intent.dueAt),
+        )
+      ),
   );
   candidates.sort(
     (a, b) =>

@@ -82,6 +82,7 @@
     "timeline": "Chronologie de l’escalade",
     "deliveries": "Historique des envois",
     "noDeliveries": "Aucun envoi pour le moment.",
+    "notSent": "Non envoyé",
     "attempt": "Tentative",
     "afterAck": "Terminé après acquittement",
     "moreAttempts": "Charger plus de tentatives",

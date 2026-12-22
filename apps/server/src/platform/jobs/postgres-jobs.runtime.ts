@@ -52,7 +52,7 @@ export class PostgresJobsRuntime {
         random: Math.random,
         observe,
       },
-      { intervalMs: 5000, batchSize: 10, onError, jobLanes, jobConcurrency },
+      { intervalMs: 5000, batchSize: 100, onError, jobLanes, jobConcurrency },
     );
     this.health = new OperationalHealthCheck(
       new PostgresHealthReader(pool),

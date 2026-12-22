@@ -24,6 +24,7 @@ const until = async (check) => {
   for (let index = 0; index < 200 && !check(); index++) await sleep(5);
   assert.ok(check());
 };
+const sends = Array(8).fill("outbox");
 function scheduler(store, jobConcurrency) {
   return new DurableWorkScheduler(
     store,
@@ -75,8 +76,8 @@ test("an idle peek claims nothing and keeps every worker healthy", async (t) => 
       ["outbox", ["paging.send"]],
     ],
   );
-  assert.ok(peeks.every((peek) => peek.limit === 3));
-  assert.equal(work.progress().laneAgeMs.length, 5);
+  assert.ok(peeks.every((peek) => peek.limit === 8));
+  assert.equal(work.progress().laneAgeMs.length, 12);
 });
 test("a peek wakes only due lanes, up to their due count", async (t) => {
   const claimed = [];
@@ -134,11 +135,11 @@ test("a failed peek falls back to claiming and reports every queue", async (t) =
   );
   work.start();
   t.after(() => work.stop());
-  await until(() => errors.length === 4);
-  assert.deepEqual(work.progress().laneAgeMs, [null, null]);
+  await until(() => errors.length === 11);
+  assert.deepEqual(work.progress().laneAgeMs, Array(9).fill(null));
   await work.stop();
-  assert.deepEqual(claimed.sort(), ["job", "outbox"]);
-  assert.deepEqual(errors.sort(), ["job", "job", "outbox", "outbox"]);
+  assert.deepEqual(claimed.sort(), ["job", ...sends]);
+  assert.deepEqual(errors.sort(), ["job", "job", "outbox", ...sends]);
 });
 test("stores without a peek keep one poller per worker", async (t) => {
   const claimed = [];
@@ -154,9 +155,46 @@ test("stores without a peek keep one poller per worker", async (t) => {
   const work = scheduler(store);
   work.start();
   t.after(() => work.stop());
-  await until(() => claimed.length === 3);
+  await until(() => claimed.length === 10);
   await work.stop();
-  assert.deepEqual(claimed.sort(), ["job", "job", "outbox"]);
+  assert.deepEqual(claimed.sort(), ["job", "job", ...sends]);
+});
+test("a send that hangs does not hold back the other pages", async (t) => {
+  const queue = ["hangs", "second", "third"];
+  const sent = [];
+  let release;
+  const hang = new Promise((resolve) => (release = resolve));
+  const store = {
+    async due(input) {
+      return input.queue === "outbox" ? [{ kind: "paging.send", count: 3 }] : [];
+    },
+    async claim(input) {
+      const id = input.queue === "outbox" && queue.shift();
+      return id ? { ...lease(input, "paging.send"), id } : undefined;
+    },
+    async settle() {
+      return true;
+    },
+  };
+  const send = async ({ id }) => {
+    if (id === "hangs") await hang;
+    sent.push(id);
+    return { state: "completed", outcome: "accepted" };
+  };
+  const work = new DurableWorkScheduler(
+    store,
+    "org_fixture",
+    { job: new Map(), outbox: new Map([["paging.send", send]]) },
+    options,
+    { intervalMs: 60_000, batchSize: 5, onError: () => {} },
+  );
+  work.start();
+  t.after(() => {
+    release();
+    return work.stop();
+  });
+  await until(() => sent.length === 2);
+  assert.deepEqual(sent, ["second", "third"]);
 });
 test("a slow job peek cannot hold back outbox delivery", async (t) => {
   const sent = [];

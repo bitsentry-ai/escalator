@@ -213,32 +213,16 @@ test("cancellation uses the frozen credential and retries an uncertain response"
   );
 });
 
-test("a clock rewind cannot revive a superseded delivery before cancellation", async () => {
+test("a cancellation left by an older server does not silence a page that is still open", async () => {
   const f = await fixture();
-  f.advance(60_000);
   await f.repository.transaction(f.scope, async (tx) => {
-    const step = (await tx.steps.get("new-step"))!;
-    await tx.steps.insert({
-      ...step,
-      id: "later-step",
-      logicalStepId: "reminder:1",
-      dueAt: "2026-09-20T00:01:00.000Z",
-      recordedAt: tx.now,
-    });
     await cancelDeliveryWork(tx, [(await tx.deliveries.get("new-delivery"))!]);
   });
-  const lease = await f.claim("paging.cancel");
-  f.advance(-65_000);
-  let calls = 0;
-  f.channel.cancel = async () => {
-    calls++;
-    return "cancelled";
-  };
-  assert.deepEqual(await f.jobs.cancel(lease, signal()), {
-    state: "completed",
-  });
-  assert.equal(calls, 1);
-  assert.equal((await f.page()).state, "open");
+  f.channel.cancel = () => assert.fail("open page was cancelled");
+  assert.deepEqual(
+    await f.jobs.cancel(await f.claim("paging.cancel"), signal()),
+    { state: "completed" },
+  );
 });
 
 test("absolute receipt expiry stops pending polling without resolving the page", async () => {
@@ -347,21 +331,9 @@ test("late accepted evidence can acknowledge without rewriting a recovered unkno
     "unknown",
   );
 });
-test("a superseded notification can still acknowledge during its valid grant window", async () => {
+test("a notification of an earlier step can still acknowledge during its valid grant window", async () => {
   const f = await fixture();
   f.advance(60_000);
-  await f.repository.transaction(f.scope, async (tx) => {
-    await cancelDeliveryWork(
-      tx,
-      [(await tx.deliveries.get("new-delivery"))!],
-      false,
-    );
-  });
-  const cancelled = await f.jobs.cancel(
-    await f.claim("paging.cancel"),
-    signal(),
-  );
-  assert.equal(cancelled.state, "completed");
   f.channel.inspect = async () => ({
     state: "acknowledged",
     acknowledgedAt: "2026-09-20T00:01:04.000Z",

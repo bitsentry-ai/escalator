@@ -82,6 +82,7 @@
     "timeline": "Escalation timeline",
     "deliveries": "Delivery history",
     "noDeliveries": "No deliveries yet.",
+    "notSent": "Not sent",
     "attempt": "Attempt",
     "afterAck": "Completed after acknowledgement",
     "moreAttempts": "Load more attempts",

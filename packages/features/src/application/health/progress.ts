@@ -7,7 +7,7 @@ export class SchedulerProgress {
     lanes: number,
     private readonly now: () => number = () => performance.now(),
   ) {
-    if (!Number.isInteger(lanes) || lanes < 1 || lanes > 65)
+    if (!Number.isInteger(lanes) || lanes < 1 || lanes > 72)
       throw new Error("Invalid health lane count");
     this.settled = Array.from({ length: lanes }, () => null);
   }

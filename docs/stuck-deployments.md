@@ -4,7 +4,7 @@ The shared timeout job uses the authenticated grant's saved responder mapping. I
 
 A timeout creates a distinct immutable page policy. It records the deployment ID and original service policy ID/version, tries the mapped deployer immediately, and schedules service fallback at two minutes. The service policy's bounded fallback reminders and terminal operator notification follow. If the deployer is unmapped, disabled, lacks acknowledgement authority, or has no enabled contact, the first step uses service fallback immediately. Invalid or cross-workspace contact data aborts the transaction rather than being treated as missing coverage. Terminal operator notifications retain their configured recipients even when a recipient cannot acknowledge the page.
 
-The two-minute fallback is a delivery decision for stuck deployments, not a change to the regular 0/2/7/12/17-minute incident ladder. It leaves time for the first provider attempt and acknowledgement while ensuring provider failures do not prevent escalation. After downtime, only the current overdue level is dispatched. Provider acceptance is not acknowledgement.
+The two-minute fallback is a delivery decision for stuck deployments, not a change to the regular 0/2/7/12/17-minute incident ladder. It leaves time for the first provider attempt and acknowledgement while ensuring provider failures do not prevent escalation. After downtime every overdue step is dispatched in order; see [paging-dispatch.md](paging-dispatch.md). Provider acceptance is not acknowledgement.
 
 Disabling a target/service or revoking its grant blocks new ingress but does not cancel a deployment deadline already accepted. Ordinary incident creation still requires an enabled service.
 

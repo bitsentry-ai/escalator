@@ -3,92 +3,26 @@ import {
   opaqueIdSchema,
   type ResponderId,
   type OperationalPage,
-  type PageStep,
   type PagingContact,
   pagingContactSchema,
   hasCapability,
   type EscalationStep,
 } from "../../contracts/index.js";
 import { resolveSchedule } from "../../domain/schedule/resolve.js";
-import {
-  escalationSteps,
-  planEscalation,
-} from "../../domain/escalation/ladder.js";
+import { escalationSteps } from "../../domain/escalation/ladder.js";
 import type { WorkLease, WorkResult } from "../jobs/ports.js";
 import type { DispatchRepository, DispatchTransaction } from "./routing.js";
+import { isClosed } from "./cancel.js";
 import { pagingWorkId } from "./work-ids.js";
-import { cancelDeliveryWork } from "./cancel.js";
-import { expectDefined } from "../../contracts/expect-defined.js";
 const payloadSchema = z.strictObject({
   pageId: opaqueIdSchema,
   logicalStepId: opaqueIdSchema,
 });
-async function recordedSteps(
-  tx: DispatchTransaction,
-  pageId: string,
-): Promise<PageStep[]> {
-  const recorded: PageStep[] = [];
-  let after: string | undefined;
-  do {
-    const batch = await tx.steps.forPage(pageId, { limit: 100, after });
-    recorded.push(...batch.items);
-    after = batch.next ?? undefined;
-  } while (after);
-  return recorded;
-}
-async function recordSkippedSteps(
-  tx: DispatchTransaction,
-  page: OperationalPage,
-  skip: readonly string[],
-): Promise<void> {
-  const all = escalationSteps(page.policy, page.createdAt);
-  for (const id of skip) {
-    const skipped = expectDefined(
-      all.find((step) => step.id === id),
-      "skipped escalation step",
-    );
-    await tx.steps.insert({
-      id: pagingWorkId(tx.workspaceId, "step-record", page.id, id),
-      workspaceId: tx.workspaceId,
-      pageId: page.id,
-      logicalStepId: id,
-      dueAt: skipped.dueAt,
-      recordedAt: tx.now,
-      disposition: "skipped",
-      recipientIds: [],
-    });
-  }
-}
-/** Stops deliveries of earlier steps; a later escalation supersedes them. */
-async function cancelEarlierDeliveries(
-  tx: DispatchTransaction,
-  pageId: string,
-  recorded: readonly PageStep[],
-  dueAt: string,
-): Promise<void> {
-  const earlier = new Set(
-    recorded
-      .filter((entry) => Date.parse(entry.dueAt) < Date.parse(dueAt))
-      .map((entry) => entry.id),
-  );
-  let cursor: string | undefined;
-  do {
-    const batch = await tx.deliveries.forPage(pageId, {
-      limit: 100,
-      after: cursor,
-    });
-    await cancelDeliveryWork(
-      tx,
-      batch.items.filter((entry) => earlier.has(entry.stepId)),
-      false,
-    );
-    cursor = batch.next ?? undefined;
-  } while (cursor);
-}
 async function enqueueDelivery(
   tx: DispatchTransaction,
   pageId: string,
   stepId: string,
+  dueAt: string,
   route: { responderId: ResponderId; contact: PagingContact },
 ): Promise<void> {
   const deliveryId = pagingWorkId(
@@ -119,7 +53,8 @@ async function enqueueDelivery(
       secretId: route.contact.secretId,
       approvedSecretIds: [route.contact.secretId],
     },
-    dueAt: tx.now,
+    // Late pages queue in the order of the policy.
+    dueAt,
   });
 }
 /**
@@ -169,7 +104,7 @@ async function validContacts(
   }
   return candidates;
 }
-/** Each scheduled deadline is independent of provider retries. */
+/** Each step pages its own people at its deadline, however late, and never touches the pages of another step. */
 export class PageAdvancement {
   constructor(private readonly repository: DispatchRepository) {}
   async advance(lease: WorkLease): Promise<WorkResult> {
@@ -180,44 +115,53 @@ export class PageAdvancement {
       const claimed = await tx.work.lockClaim(lease);
       if (!claimed) return { state: "completed" };
       const payload = payloadSchema.parse(claimed.payload);
-      const expected = escalationSteps(page.policy, page.createdAt).find(
+      const steps = escalationSteps(page.policy, page.createdAt);
+      const index = steps.findIndex(
         (step) => step.id === payload.logicalStepId,
       );
+      const step = steps[index];
       if (
         claimed.queue !== "job" ||
         claimed.kind !== "paging.step" ||
         payload.pageId !== page.id ||
-        !expected ||
-        claimed.id !==
-          pagingWorkId(tx.workspaceId, "step", page.id, expected.id)
+        !step ||
+        claimed.id !== pagingWorkId(tx.workspaceId, "step", page.id, step.id)
       )
         throw new Error("Invalid paging claim");
-      const recorded = await recordedSteps(tx, page.id);
-      const decision = planEscalation({
-        policy: page.policy,
-        createdAt: page.createdAt,
-        now: tx.now,
-        state: page.state,
-        recordedStepIds: recorded.map((step) => step.logicalStepId),
+      const recordId = pagingWorkId(
+        tx.workspaceId,
+        "step-record",
+        page.id,
+        step.id,
+      );
+      if (isClosed(page) || (await tx.steps.get(recordId)))
+        return { state: "completed" };
+      const early = Date.parse(step.dueAt) - Date.parse(tx.now);
+      if (early > 0)
+        return { state: "retry", delayMs: Math.min(3_600_000, early) };
+      // Fallback steps page the same people, so of the late ones only the newest is sent.
+      const next = steps[index + 1];
+      const repeated =
+        step.target === "fallback" &&
+        next.target === "fallback" &&
+        Date.parse(next.dueAt) <= Date.parse(tx.now);
+      const routes = repeated
+        ? []
+        : await this.stepRoutes(tx, page, step, lease.id);
+      const unrouted = repeated ? "skipped" : "uncovered";
+      await tx.steps.insert({
+        id: recordId,
+        workspaceId: tx.workspaceId,
+        pageId: page.id,
+        logicalStepId: step.id,
+        dueAt: step.dueAt,
+        recordedAt: tx.now,
+        disposition: routes.length ? "dispatch" : unrouted,
+        recipientIds: routes.map((route) => route.responderId),
       });
-      if (decision.kind === "cancel") return { state: "completed" };
-      await recordSkippedSteps(tx, page, decision.skip);
-      if (decision.kind === "dispatch")
-        await this.dispatchStep(tx, page, decision.step, recorded, lease.id);
-      if (
-        decision.kind === "wait" &&
-        !recorded.some((step) => step.logicalStepId === expected.id) &&
-        Date.parse(expected.dueAt) > Date.parse(tx.now)
-      ) {
-        return {
-          state: "retry",
-          delayMs: Math.min(
-            3_600_000,
-            Math.max(1, Date.parse(expected.dueAt) - Date.parse(tx.now)),
-          ),
-        };
-      }
-      if (decision.exhausted && page.state === "open") {
+      for (const route of routes)
+        await enqueueDelivery(tx, page.id, recordId, step.dueAt, route);
+      if (page.state === "open" && index >= page.policy.steps.length - 1) {
         if (
           !(await tx.pages.replace(
             { ...page, state: "exhausted", revision: page.revision + 1 },
@@ -229,45 +173,25 @@ export class PageAdvancement {
       return { state: "completed" };
     });
   }
-  /** Records a dispatched step and queues one delivery per routable recipient. */
-  private async dispatchStep(
+  /** The people the step pages, each with one contact; none leaves the step uncovered. */
+  private async stepRoutes(
     tx: DispatchTransaction,
     page: OperationalPage,
     step: EscalationStep,
-    recorded: readonly PageStep[],
     leaseId: string,
-  ): Promise<void> {
-    await cancelEarlierDeliveries(tx, page.id, recorded, step.dueAt);
+  ) {
     const ids = await this.recipients(tx, page, step.target, step.dueAt);
     const requireAck =
       "deployment" in page.policy && step.target !== "operator";
-    let routes = await this.routes(tx, ids, requireAck, leaseId);
+    const routes = await this.routes(tx, ids, requireAck, leaseId);
+    if (step.target !== "deployer" || routes.length > 0) return routes;
     // No usable mapped contact: do not wait for the independent fallback deadline.
-    if (step.target === "deployer" && routes.length === 0)
-      routes = await this.routes(
-        tx,
-        page.policy.fallbackResponderIds,
-        true,
-        `${leaseId}:fallback`,
-      );
-    const stepId = pagingWorkId(
-      tx.workspaceId,
-      "step-record",
-      page.id,
-      step.id,
+    return this.routes(
+      tx,
+      page.policy.fallbackResponderIds,
+      true,
+      `${leaseId}:fallback`,
     );
-    await tx.steps.insert({
-      id: stepId,
-      workspaceId: tx.workspaceId,
-      pageId: page.id,
-      logicalStepId: step.id,
-      dueAt: step.dueAt,
-      recordedAt: tx.now,
-      disposition: routes.length ? "dispatch" : "uncovered",
-      recipientIds: routes.map((route) => route.responderId),
-    });
-    for (const route of routes)
-      await enqueueDelivery(tx, page.id, stepId, route);
   }
   private async eligibleResponders(
     tx: DispatchTransaction,

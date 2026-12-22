@@ -81,6 +81,35 @@ export function workConformance(
       }),
     );
   scenario(
+    "a send waits for the earlier steps of its page but not for other pages",
+    async (fixture, scope) => {
+      await fixture.repository.transaction(scope, async (tx) => {
+        for (const [id, pageId, age] of [
+          ["first", "page_1", 3000],
+          ["second", "page_1", 2000],
+          ["other", "page_2", 1000],
+        ] as const)
+          await tx.work.enqueue("outbox", {
+            id,
+            kind: "send",
+            idempotencyKey: id,
+            payload: { pageId },
+            dueAt: new Date(Date.parse(tx.now) - age).toISOString(),
+          });
+      });
+      const claims = await Promise.all([1, 2, 3].map(() => claim(fixture, scope)));
+      const first = claims.find((lease) => lease?.id === "first");
+      assert.ok(first);
+      assert.ok(claims.every((lease) => lease?.id !== "second"));
+      assert.ok(claims.some((lease) => lease?.id === "other"));
+      assert.equal(await claim(fixture, scope), undefined);
+      // Only a first attempt holds the page back, so the second try blocks nothing.
+      await fixture.expire(first);
+      assert.equal((await claim(fixture, scope))?.id, "first");
+      assert.equal((await claim(fixture, scope))?.id, "second");
+    },
+  );
+  scenario(
     "claim is visible outside its transaction before handler I/O",
     async (fixture, scope) => {
       await enqueue(fixture, scope);

@@ -23,6 +23,8 @@ export function registerJobHandler(
     outbox: handlers.outbox,
   };
 }
+/** Parallel sends, so a few receivers that never answer do not hold back the other pages. */
+const outboxWorkers = 8;
 /** Host owns identity, database and lifetime; both queues use the same durable protocol. */
 export class DurableWorkScheduler {
   private readonly loops: WorkPoller[];
@@ -98,11 +100,11 @@ export class DurableWorkScheduler {
           },
         })),
       ),
-      {
-        queue: "outbox",
+      ...Array.from({ length: outboxWorkers }, () => ({
+        queue: "outbox" as const,
         lane: lanes.length,
         handlers: { job: new Map(), outbox: handlers.outbox },
-      },
+      })),
     ];
     this.health = new SchedulerProgress(groups.length);
     const workerSlots = groups.map((group, index) => {
@@ -147,7 +149,7 @@ export class DurableWorkScheduler {
     const laneOf = new Map(
       lanes.flatMap((lane, index) => lane.map((kind) => [kind, index])),
     );
-    const limit = Math.max(1, ...counts);
+    const limit = Math.max(outboxWorkers, ...counts);
     // One read-only peek per queue and interval replaces a claim transaction per idle
     // worker; each queue peeks alone so a slow job scan cannot delay outbox delivery.
     this.loops = queues.map((queue) => {

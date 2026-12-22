@@ -112,13 +112,14 @@ test("every terminal failure path reports job.failed, and re-armed chains say so
     [lease("outbox", "paging.send", 4), fail, "failed"],
     [lease("outbox", "paging.send", 3), fail, "failed"],
     [
-      lease("job", "paging.step", 3),
+      lease("job", "paging.receipt", 3),
       async () => ({ state: "retry", delayMs: 10 }),
       "failed",
     ],
     [lease("job", "paging.step"), async () => ({ state: "failed" }), "failed"],
     [lease("job", "probe.execute", 3), fail, "wait"],
     [lease("job", "probe.execute", 4), fail, "wait"],
+    [lease("job", "paging.step", 3), fail, "wait"],
   ];
   for (const [claimed, handler, state] of cases) {
     const faults: WorkFault[] = [];

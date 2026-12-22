@@ -3,61 +3,39 @@ import type {
   RecipientDelivery,
 } from "../../contracts/index.js";
 import { escalationSteps } from "../../domain/escalation/ladder.js";
-import type { PagingTransaction } from "./persistence.js";
+import type {
+  DeliveryAttemptsCursor,
+  PagingTransaction,
+} from "./persistence.js";
 import { pagingWorkId } from "./work-ids.js";
 
+/** Only a person's acknowledgement or a resolve closes a page; nothing else may cancel its work. */
+export const isClosed = (page: OperationalPage) =>
+  page.state === "acknowledged" || page.state === "resolved";
 async function cancelAttemptReceipts(
   tx: PagingTransaction,
   deliveries: readonly RecipientDelivery[],
 ): Promise<void> {
-  if (!deliveries.length) return;
-  // Callers pass one page of <=100 deliveries (cancelDeliveryWork), matching forDeliveries' cap.
-  if (tx.attempts.forDeliveries) {
-    let after: { deliveryId: string; id: string } | undefined;
-    do {
-      const batch = await tx.attempts.forDeliveries(
-        deliveries.map((entry) => entry.id),
-        { limit: 1000, after },
-      );
-      if (batch.items.length)
-        await tx.work.cancel(
-          "job",
-          batch.items.map((attempt) =>
-            pagingWorkId(
-              tx.workspaceId,
-              "receipt",
-              attempt.deliveryId,
-              attempt.id,
-            ),
-          ),
-        );
-      after = batch.next ?? undefined;
-    } while (after);
-    return;
-  }
-  for (const delivery of deliveries) {
-    let after: string | undefined;
-    do {
-      const batch = await tx.attempts.forDelivery(delivery.id, {
-        limit: 100,
-        after,
-      });
-      await tx.work.cancel(
-        "job",
-        batch.items.map((attempt) =>
-          pagingWorkId(tx.workspaceId, "receipt", delivery.id, attempt.id),
-        ),
-      );
-      after = batch.next ?? undefined;
-    } while (after);
-  }
+  let after: DeliveryAttemptsCursor | undefined;
+  do {
+    const batch = await tx.attempts.forDeliveries(
+      deliveries.map((entry) => entry.id),
+      { limit: 1000, after },
+    );
+    await tx.work.cancel(
+      "job",
+      batch.items.map((attempt) =>
+        pagingWorkId(tx.workspaceId, "receipt", attempt.deliveryId, attempt.id),
+      ),
+    );
+    after = batch.next ?? undefined;
+  } while (after);
 }
 
-/** Caller holds the page lock. Provider requests never run in this transaction. */
+/** Only for a closed page, whose lock the caller holds. Provider requests never run in this transaction. */
 export async function cancelDeliveryWork(
   tx: PagingTransaction,
   deliveries: readonly RecipientDelivery[],
-  cancelReceipts = true,
 ): Promise<void> {
   if (
     deliveries.length > 100 ||
@@ -68,15 +46,7 @@ export async function cancelDeliveryWork(
     "outbox",
     deliveries.map((entry) => pagingWorkId(tx.workspaceId, "send", entry.id)),
   );
-  if (cancelReceipts) {
-    await tx.work.cancel(
-      "job",
-      deliveries.map((entry) =>
-        pagingWorkId(tx.workspaceId, "receipt", entry.id),
-      ),
-    );
-    await cancelAttemptReceipts(tx, deliveries);
-  }
+  await cancelAttemptReceipts(tx, deliveries);
   for (const delivery of deliveries) {
     if (delivery.channel !== "pushover") continue;
     const id = pagingWorkId(tx.workspaceId, "cancel", delivery.id);

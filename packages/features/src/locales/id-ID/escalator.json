@@ -82,6 +82,7 @@
     "timeline": "Linimasa eskalasi",
     "deliveries": "Riwayat pengiriman",
     "noDeliveries": "Belum ada pengiriman.",
+    "notSent": "Belum terkirim",
     "attempt": "Percobaan",
     "afterAck": "Selesai setelah konfirmasi",
     "moreAttempts": "Muat percobaan lainnya",

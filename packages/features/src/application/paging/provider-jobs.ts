@@ -8,12 +8,11 @@ import type {
   ReceiptChannel,
   ChannelReceiptResult,
 } from "../../adapters/channels/ports.js";
-import { escalationSteps } from "../../domain/escalation/ladder.js";
 import type { WorkLease } from "../jobs/ports.js";
 import { retryDelay, type WorkHandlerResult } from "../jobs/runner.js";
-import type { PagingRepository, PagingTransaction } from "./persistence.js";
+import type { PagingRepository } from "./persistence.js";
 import { acknowledgePageInTransaction } from "./acknowledge.js";
-import { cancelDeliveryWork } from "./cancel.js";
+import { cancelDeliveryWork, isClosed } from "./cancel.js";
 import { pagingWorkId } from "./work-ids.js";
 import { expectDefined } from "../../contracts/expect-defined.js";
 import type { WorkspaceId } from "../../contracts/identity.js";
@@ -106,11 +105,11 @@ export class PagingProviderJobs {
       if (payload.attemptId && (!attempt || attempt.deliveryId !== delivery.id))
         throw new Error("Invalid provider attempt");
       if (mode === "cancel") {
-        if (!(await this.closed(tx, page.id, delivery)))
-          throw new Error("Cannot cancel an active delivery");
+        // Older servers also queued cancellations for open pages.
+        if (!isClosed(page)) return { state: "completed" };
         return { lease: claimed, delivery, secretId: payload.secretId };
       }
-      if (page.state === "acknowledged" || page.state === "resolved") {
+      if (isClosed(page)) {
         await cancelDeliveryWork(tx, [delivery]);
         return { state: "stale" };
       }
@@ -136,35 +135,6 @@ export class PagingProviderJobs {
         pollUntil: polling.pollUntil,
       };
     });
-  }
-  private async closed(
-    tx: PagingTransaction,
-    pageId: string,
-    delivery: RecipientDelivery,
-  ): Promise<boolean> {
-    const page = expectDefined(await tx.pages.get(pageId), "page");
-    if (page.state === "acknowledged" || page.state === "resolved") return true;
-    const step = await tx.steps.get(delivery.stepId);
-    if (!step) throw new Error("Invalid delivery deadline");
-    const steps = escalationSteps(page.policy, page.createdAt);
-    const index = steps.findIndex((s) => s.id === step.logicalStepId);
-    if (index < 0) throw new Error("Invalid delivery deadline");
-    const next = steps[index + 1]?.dueAt;
-    if (next !== undefined && Date.parse(tx.now) >= Date.parse(next))
-      return true;
-    // A clock rewind cannot reactivate a delivery already superseded durably.
-    let after: string | undefined;
-    do {
-      const batch = await tx.steps.forPage(page.id, { limit: 100, after });
-      if (
-        batch.items.some(
-          (entry) => Date.parse(entry.dueAt) > Date.parse(step.dueAt),
-        )
-      )
-        return true;
-      after = batch.next ?? undefined;
-    } while (after);
-    return false;
   }
   async cancel(
     lease: WorkLease,
@@ -207,7 +177,7 @@ export class PagingProviderJobs {
       const page = await tx.pages.lock(prepared.delivery.pageId);
       const current = await tx.work.lockClaim(prepared.lease);
       if (!page || !current) return { state: "stale" };
-      if (page.state === "acknowledged" || page.state === "resolved") {
+      if (isClosed(page)) {
         await cancelDeliveryWork(tx, [prepared.delivery]);
         return { state: "stale" };
       }

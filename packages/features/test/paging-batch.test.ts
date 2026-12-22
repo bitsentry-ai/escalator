@@ -75,7 +75,7 @@ test("cancelDeliveryWork chunks >1000 attempt receipts without exceeding work ca
         });
       }
     }
-    await cancelDeliveryWork(tx, deliveries, true);
+    await cancelDeliveryWork(tx, deliveries);
   });
   const claimed = await repo.paging.foundation.claim({
     workspaceId: ws,

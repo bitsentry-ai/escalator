@@ -25,8 +25,9 @@ for first ownership, remaining-work cancellation and audit. A revoked claim or a
 response arriving after another acknowledgement cannot take ownership again.
 
 Pending polls use the job-only wait result until the acknowledgement grant's
-absolute expiry (24 hours by default, at most seven days). Superseding a ladder
-step stops its provider retries but keeps its receipt available for acknowledgement.
+absolute expiry (24 hours by default, at most seven days). Pushover repeats a page
+until the start of the next step after the send, which is sent along as its expiry, or
+for two minutes when no step is left, and never longer than three hours. A later step never cancels those repeats.
 Provider retry expiry completes the receipt job, since Pushover no longer prompts
 for acknowledgement; the page stays open and its token link remains valid.
 Both pending polls and uncertain retries wait at least five seconds before
@@ -35,8 +36,8 @@ runner's failure budget. These bounds follow the [Pushover receipts API](https:/
 which keeps receipt status available for up to a week. The acknowledgement deadline
 is rechecked after I/O before ownership can change. Cancellation retries are idempotent by delivery tag,
 including the additional intents created after late provider acceptance.
-Persisted later escalation steps keep an older delivery superseded even if the
-database clock moves backward before cancellation executes.
+Cancellation runs only for an acknowledged or resolved page. A cancellation that an
+older version left for an open page completes without a request.
 
 ## Activation
 

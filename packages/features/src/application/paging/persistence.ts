@@ -52,7 +52,7 @@ export interface PagingTransaction extends FoundationTransaction {
       deliveryId: string,
       query: PageRequest,
     ): Promise<Page<DeliveryAttempt>>;
-    forDeliveries?(
+    forDeliveries(
       deliveryIds: readonly string[],
       query: { limit: number; after?: DeliveryAttemptsCursor },
     ): Promise<DeliveryAttemptsBatchPage>;

@@ -20,6 +20,13 @@ function table(queue: WorkQueue): string {
   if (queue === "outbox") return "escalator_outbox";
   throw new Error("Invalid work queue");
 }
+/** Sends run in parallel, but a page waits for the first attempt of its earlier steps. */
+const policyOrder = `AND NOT EXISTS (
+  SELECT 1 FROM escalator_outbox AS earlier
+  WHERE earlier.workspace_id = $1
+    AND (earlier.state, earlier.attempt_count) IN (('pending', 0), ('running', 1))
+    AND earlier.due_at < due.due_at
+    AND earlier.payload->>'pageId' = due.payload->>'pageId')`;
 /** The pool belongs to the host. Only short claim, settle and due-peek transactions live here. */
 export class PostgresWorkStore implements DurableWorkStore {
   constructor(private readonly pool: Pool) {}
@@ -89,10 +96,11 @@ export class PostgresWorkStore implements DurableWorkStore {
           lease_expires_at: Date;
         }>(
           `WITH candidate AS (
-        SELECT id FROM ${relation}
+        SELECT id FROM ${relation} AS due
         WHERE workspace_id = $1 AND kind = ANY($2::text[])
           AND ((state = 'pending' AND due_at <= clock_timestamp())
             OR (state = 'running' AND lease_expires_at <= clock_timestamp()))
+          ${input.queue === "outbox" ? policyOrder : ""}
         ORDER BY ${input.queue === "job" ? "priority DESC, " : ""}due_at, id
         FOR UPDATE SKIP LOCKED LIMIT 1
       ) UPDATE ${relation} AS work SET

@@ -230,7 +230,8 @@ export function IncidentDetail({
           <ol>
             {detail.timeline.map((step) => (
               <li key={step.id}>
-                {time(step.dueAt)} — {t(`incidents.targets.${step.target}`)} —{" "}
+                {time(step.recordedAt ?? step.dueAt)} —{" "}
+                {t(`incidents.targets.${step.target}`)} —{" "}
                 {t(`incidents.dispositions.${step.disposition}`)} (
                 {step.recipientCount})
               </li>
@@ -245,8 +246,12 @@ export function IncidentDetail({
               aria-label={delivery.recipient.displayName}
             >
               <h4>
-                {delivery.recipient.displayName} · {delivery.channel}
+                {delivery.recipient.displayName} · {delivery.channel} ·{" "}
+                {time(delivery.createdAt)}
               </h4>
+              {!delivery.attempts.items.length && (
+                <p>{t("incidents.notSent")}</p>
+              )}
               <ol>
                 {[...delivery.attempts.items]
                   .sort((a, b) => a.attempt - b.attempt)

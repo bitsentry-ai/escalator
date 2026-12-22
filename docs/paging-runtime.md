@@ -3,11 +3,15 @@
 Both hosts register the shared paging handlers against PostgreSQL durable work.
 Each organization/workspace has independent polling loops for `paging.step`,
 `paging.receipt`, `paging.cancel`, and the `paging.send` outbox. Receipt network
-latency therefore does not occupy the step runner. Polling uses a five-second
-interval and batches of ten; this is scheduling configuration, not a measured
-latency guarantee. Provider I/O runs outside repository transactions.
+latency therefore does not occupy the step runner. Eight sends run at the same time
+per server, so a few receivers that never answer do not hold back the pages of other
+people. The steps of one page go out in the order of the policy: a page waits for the
+first attempt of its earlier steps, but not for their retries. Pushover gets at most two
+requests at a time, as it asks. Polling uses a five-second interval and batches of up
+to 100; this is scheduling configuration, not a measured latency guarantee.
+Provider I/O runs outside repository transactions.
 
-Nest application bootstrap starts the loops. Module destruction drains them
+The server starts the loops with the application and drains them
 before database shutdown. Claims, retries, acknowledgements, and provider outcomes
 retain the existing database fencing and idempotency rules across restarts.
 

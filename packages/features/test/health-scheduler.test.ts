@@ -39,17 +39,17 @@ test("scheduler reports real poll completion and resets proof across lifecycle c
   );
   assert.equal(scheduler.progress().running, false);
   scheduler.start();
-  assert.deepEqual(scheduler.progress().laneAgeMs, [null, null]);
+  assert.deepEqual(scheduler.progress().laneAgeMs, Array(9).fill(null));
   t.mock.timers.tick(0);
   await flush();
-  assert.equal(claims, 2);
+  assert.equal(claims, 9);
   assert.ok(scheduler.progress().laneAgeMs.every((age) => age !== null));
   scheduler.start();
   assert.ok(scheduler.progress().laneAgeMs.every((age) => age !== null));
   await scheduler.stop();
   assert.equal(scheduler.progress().running, false);
   scheduler.start();
-  assert.deepEqual(scheduler.progress().laneAgeMs, [null, null]);
+  assert.deepEqual(scheduler.progress().laneAgeMs, Array(9).fill(null));
   await scheduler.stop();
 });
 test("an empty handler timer is not evidence of database or processing progress", async (t) => {
@@ -75,7 +75,7 @@ test("an empty handler timer is not evidence of database or processing progress"
   t.mock.timers.tick(0);
   await flush();
   assert.equal(claims, 0);
-  assert.deepEqual(scheduler.progress().laneAgeMs, [null, null]);
+  assert.deepEqual(scheduler.progress().laneAgeMs, Array(9).fill(null));
   await scheduler.stop();
 });
 test("a stalled database claim cannot refresh scheduler health through timer ticks", async (t) => {
@@ -102,7 +102,7 @@ test("a stalled database claim cannot refresh scheduler health through timer tic
   await flush();
   t.mock.timers.tick(60000);
   await flush();
-  assert.deepEqual(scheduler.progress().laneAgeMs, [null, null]);
+  assert.deepEqual(scheduler.progress().laneAgeMs, Array(9).fill(null));
   release(undefined);
   await flush();
   assert.notEqual(scheduler.progress().laneAgeMs[0], null);
