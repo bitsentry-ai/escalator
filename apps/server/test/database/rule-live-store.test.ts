@@ -88,7 +88,9 @@ test(
   },
   async () => {
     const database = await postgresFixture(
-      await readMigrations(resolve("migrations")),
+      (await readMigrations(resolve("migrations"))).filter(
+        (item) => item.name < "0031_rule_catalog.sql",
+      ),
     );
     const save = (row: ReturnType<typeof record>, expected: number) =>
       database.repository.withConnection(scope, (_tx, db) =>
