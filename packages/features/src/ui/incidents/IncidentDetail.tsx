@@ -166,7 +166,7 @@ export function IncidentDetail({
           )}
           {labels && (
             <IncidentLabels
-              key={detail.incident.id}
+              key={`labels:${detail.incident.id}`}
               client={labels}
               scope={{
                 serviceId: detail.incident.serviceId,
