@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   incidentLabelsQuerySchema,
   investigationSourceOptionsInputSchema,
@@ -9,6 +9,7 @@ import {
 import type { LabelsClient } from "./client.js";
 import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 import { Choice } from "./Choice.js";
 import { LabelForm } from "./LabelForm.js";
 type Text = (key: string) => string;
@@ -173,40 +174,27 @@ function LabelList({
   const list = useIncidentCollection(fetch);
   const [saved, setSaved] = useState<IncidentLabel>(),
     [editing, setEditing] = useState<IncidentLabel>();
-  const [version, setVersion] = useState(0),
-    [pending, setPending] = useState(false),
-    [error, setError] = useState(false);
-  const busy = useRef(false),
-    active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const [version, setVersion] = useState(0);
+  const { pending, error, setError, run } = useSubmitState(
+    "labels.loadError",
+    true,
+  );
   function changed(value: IncidentLabel) {
     setSaved(value);
     setEditing(undefined);
     setVersion((v) => v + 1);
     list.refresh();
   }
-  async function review(value: IncidentLabel) {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      const result = await client.review({
-        id: value.id,
-        expectedRevision: value.revision,
-      });
-      if (active.current) changed(result);
-    } catch {
-      if (active.current) setError(true);
-    } finally {
-      busy.current = false;
-      if (active.current) setPending(false);
-    }
+  function refresh() {
+    setError(undefined);
+    setSaved(undefined);
+    list.refresh();
+  }
+  function review(value: IncidentLabel) {
+    void run(
+      () => client.review({ id: value.id, expectedRevision: value.revision }),
+      changed,
+    );
   }
   const rows = saved
     ? [saved, ...list.items.filter((item) => item.id !== saved.id)]
@@ -221,6 +209,10 @@ function LabelList({
           incident={incident}
           value={editing}
           onSaved={changed}
+          onLoad={(value) => {
+            if (value) changed(value);
+            if (value?.status === "draft") setEditing(value);
+          }}
           t={t}
         />
       )}
@@ -233,15 +225,16 @@ function LabelList({
       <button
         type="button"
         disabled={list.loading || pending}
-        onClick={() => {
-          setSaved(undefined);
-          list.refresh();
-        }}
+        onClick={refresh}
       >
         {t("sources.refresh")}
       </button>
       {list.loading && <p role="status">{t("sources.loading")}</p>}
-      {(list.error || error) && <p role="alert">{t("labels.loadError")}</p>}
+      <SaveError
+        error={error ?? (list.error ? "labels.loadError" : undefined)}
+        onLoad={refresh}
+        t={t}
+      />
       {!list.loading && !list.error && rows.length === 0 && (
         <p>{t("labels.empty")}</p>
       )}
@@ -285,7 +278,7 @@ function LabelList({
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => void review(label)}
+                onClick={() => review(label)}
               >
                 {t("labels.reviewAndLock")}
               </button>

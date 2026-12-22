@@ -22,14 +22,17 @@ export function AuthShell({ client, children }: Props) {
   const busy = useRef(false);
   useEffect(() => {
     let active = true;
-    void client
-      .session()
-      .then((value) => {
-        if (active) setSession(value);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+    const load = () =>
+      void client
+        .session()
+        .then((value) => {
+          if (active) setSession(value);
+        })
+        .catch(() => {
+          if (active) setFailed(true);
+        });
+    client.onRefused = load;
+    load();
     return () => {
       active = false;
     };

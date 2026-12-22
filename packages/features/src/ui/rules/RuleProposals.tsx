@@ -12,7 +12,7 @@ import { Choice } from "../labels/Choice.js";
 import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
 import type { RulesProps } from "./types.js";
-import { useRuleAction } from "./useRuleAction.js";
+import { useSubmitState } from "../shared/editor-helpers.js";
 export function RuleProposals({
   client,
   scope,
@@ -97,7 +97,7 @@ function ProposalRequest({
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
     [reload, setReload] = useState(0);
-  const action = useRuleAction(),
+  const action = useSubmitState("rules.actionError"),
     selector = capture.version.definition.selector;
   useEffect(() => {
     let current = true;
@@ -197,7 +197,7 @@ function ProposalRequest({
       >
         {t("rules.requestProposal")}
       </button>
-      {action.error && <p role="alert">{t("rules.actionError")}</p>}
+      {action.error && <p role="alert">{t(action.error)}</p>}
     </fieldset>
   );
 }
@@ -216,7 +216,7 @@ export function ProposalCard({
 }) {
   const [title, setTitle] = useState(t("rules.proposalDraftTitle"));
   const { fullRunId, heldOutRunId } = proposal;
-  const action = useRuleAction();
+  const action = useSubmitState("rules.actionError");
   return (
     <article style={styles.card}>
       <p>
@@ -263,7 +263,7 @@ export function ProposalCard({
           </fieldset>
         </form>
       )}
-      {action.error && <p role="alert">{t("rules.actionError")}</p>}
+      {action.error && <p role="alert">{t(action.error)}</p>}
     </article>
   );
 }

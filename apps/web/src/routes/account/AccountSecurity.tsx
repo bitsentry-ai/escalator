@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import type { Role } from "@bitsentry-escalator/features/contracts";
 import type { LocalAuthClient, LocalUser } from "../../auth/auth-client.js";
+import { languages } from "../../i18n/index.js";
 interface Props {
   client: LocalAuthClient;
   user: LocalUser;
@@ -17,6 +19,7 @@ export function AccountSecurity({
   run,
   refresh,
 }: Props) {
+  const { i18n } = useTranslation();
   const [uri, setUri] = useState<string>();
   const [codes, setCodes] = useState<string[]>();
   const [invitation, setInvitation] = useState<string>();
@@ -36,6 +39,19 @@ export function AccountSecurity({
   return (
     <section className="account-security">
       <h2>{t("auth.security")}</h2>
+      <label>
+        {t("auth.language")}
+        <select
+          value={i18n.language}
+          onChange={(event) => void i18n.changeLanguage(event.target.value)}
+        >
+          {Object.entries(languages).map(([language, name]) => (
+            <option key={language} value={language}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
       {codes && (
         <div role="status">
           <p>{t("auth.saveCodes")}</p>

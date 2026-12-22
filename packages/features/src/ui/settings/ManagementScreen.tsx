@@ -9,6 +9,7 @@ import { useIncidentCollection as useCollection } from "../incidents/useIncident
 import { styles } from "../incidents/styles.js";
 import { PolicyEditor } from "./PolicyEditor.js";
 import { AvailabilityEditor } from "./AvailabilityEditor.js";
+const unused = async () => ({ items: [], next: null });
 export function ManagementScreen({
   mode,
   client,
@@ -20,10 +21,13 @@ export function ManagementScreen({
   canManage: boolean;
   t: (key: string) => string;
 }) {
-  const policies = useCollection(client.policies);
-  const availability = useCollection(client.availability);
-  const services = useCollection(client.services);
-  const schedules = useCollection(client.schedules);
+  const forPolicies = mode === "policies";
+  const policies = useCollection(forPolicies ? client.policies : unused);
+  const availability = useCollection(
+    forPolicies ? unused : client.availability,
+  );
+  const services = useCollection(forPolicies ? client.services : unused);
+  const schedules = useCollection(forPolicies ? client.schedules : unused);
   const responders = useCollection(client.responders);
   const [policy, setPolicy] = useState<ConfiguredPolicy | null>();
   const [hours, setHours] = useState<Availability | null>();
@@ -161,6 +165,10 @@ export function ManagementScreen({
                 setPolicy(undefined);
                 policies.refresh();
               }}
+              onLoad={() => {
+                if (policy) void open(policy.id);
+                policies.refresh();
+              }}
             />
           )}
         </>
@@ -201,6 +209,10 @@ export function ManagementScreen({
               onCancel={() => setHours(undefined)}
               onSaved={() => {
                 setHours(undefined);
+                availability.refresh();
+              }}
+              onLoad={(value) => {
+                setHours(value);
                 availability.refresh();
               }}
             />

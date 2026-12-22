@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   incidentLabelInputSchema,
   type IncidentLabel,
@@ -6,6 +6,7 @@ import {
 } from "../../contracts/index.js";
 import type { LabelsClient } from "./client.js";
 import { styles } from "../incidents/styles.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 function labelHeading(editing: boolean, missed: boolean): string {
   if (editing) return "labels.edit";
   return missed ? "labels.missed" : "labels.incidentReview";
@@ -21,6 +22,7 @@ export function LabelForm({
   incident,
   value,
   onSaved,
+  onLoad,
   t,
 }: {
   client: LabelsClient;
@@ -28,6 +30,7 @@ export function LabelForm({
   incident?: OperationalIncident;
   value?: IncidentLabel;
   onSaved: (value: IncidentLabel) => void;
+  onLoad: (value: IncidentLabel | undefined) => void;
   t: (key: string) => string;
 }) {
   const [summary, setSummary] = useState(value?.summary ?? "");
@@ -43,23 +46,13 @@ export function LabelForm({
   const [outcome, setOutcome] = useState<"actionable" | "noise">(
     value?.outcome ?? "actionable",
   );
-  const [pending, setPending] = useState(false),
-    [error, setError] = useState(false);
-  const busy = useRef(false),
-    active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const { pending, error, run } = useSubmitState(
+    "labels.saveError",
+    Boolean(value),
+  );
   const incidentId = value ? value.incidentId : (incident?.id ?? null);
-  async function save() {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
+  function save() {
+    void run(async () => {
       const input = incidentLabelInputSchema.parse({
         ...scope,
         incidentId,
@@ -69,26 +62,20 @@ export function LabelForm({
         startedAt: new Date(start + "Z").toISOString(),
         endedAt: new Date(end + "Z").toISOString(),
       });
-      const saved = value
-        ? await client.edit({
+      return value
+        ? client.edit({
             id: value.id,
             expectedRevision: value.revision,
             input,
           })
-        : await client.create(input);
-      if (active.current) onSaved(saved);
-    } catch {
-      if (active.current) setError(true);
-    } finally {
-      busy.current = false;
-      if (active.current) setPending(false);
-    }
+        : client.create(input);
+    }, onSaved);
   }
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        save();
       }}
       style={styles.card}
     >
@@ -146,7 +133,13 @@ export function LabelForm({
           {t("labels.saveDraft")}
         </button>
       </fieldset>
-      {error && <p role="alert">{t("labels.saveError")}</p>}
+      <SaveError
+        error={error}
+        onLoad={() =>
+          value && void run(() => client.get({ id: value.id }), onLoad)
+        }
+        t={t}
+      />
     </form>
   );
 }

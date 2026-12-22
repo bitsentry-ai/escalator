@@ -22,7 +22,6 @@ export function HeartbeatGrants({
   );
   return (
     <TokenGrantPanel
-      scopeKey={[client, source.id]}
       helpKey="heartbeats.grantHelp"
       listGrants={listGrants}
       issueGrant={async (duration) => {

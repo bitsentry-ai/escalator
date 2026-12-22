@@ -15,6 +15,7 @@ import type { MonitoringSecretsClient } from "./monitoring-client.js";
 export interface SourcesClient
   extends MonitoringSecretsClient, DetectionClient {
   list(input: ProbePageInput): Promise<ProbeCollection<SignalSource>>;
+  get(input: { id: string }): Promise<SignalSource>;
   create(input: CreateSignalSourceInput): Promise<SignalSource>;
   update(input: UpdateSignalSourceInput): Promise<SignalSource>;
   createProvider(input: CreateProviderSourceInput): Promise<SignalSource>;

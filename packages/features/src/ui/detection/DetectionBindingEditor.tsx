@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   writeDetectionBindingSchema,
   type DetectionBindingKey,
@@ -7,6 +7,7 @@ import {
 import type { DetectionClient } from "../detection-client.js";
 import { useIncidentCollection as useCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 export function DetectionBindingEditor({
   client,
   serviceId,
@@ -23,65 +24,57 @@ export function DetectionBindingEditor({
   const [loaded, setLoaded] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [policyId, setPolicyId] = useState("");
-  const [error, setError] = useState(false);
-  const [pending, setPending] = useState(false);
+  const { pending, error, setError, run } = useSubmitState(
+    "detection.error",
+    true,
+  );
   const [reload, setReload] = useState(0);
-  const generation = useRef(0);
-  const busy = useRef(false);
   useEffect(() => {
-    const current = ++generation.current;
-    busy.current = false;
-    setPending(false);
+    let current = true;
     setLoaded(false);
-    setError(false);
+    setError(undefined);
     setBinding(undefined);
     setEnabled(false);
     setPolicyId("");
     void client
       .binding({ serviceId, environmentId })
       .then((value) => {
-        if (current !== generation.current) return;
+        if (!current) return;
         setBinding(value);
         setEnabled(value?.enabled ?? false);
         setPolicyId(value?.policyId ?? "");
         setLoaded(true);
       })
       .catch(() => {
-        if (current === generation.current) setError(true);
+        if (current) setError("detection.error");
       });
     return () => {
-      generation.current++;
+      current = false;
     };
   }, [client, serviceId, environmentId, reload]);
-  async function save() {
-    if (!canManage || !loaded || busy.current) return;
-    const current = generation.current;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      const value = await client.configureBinding(
-        writeDetectionBindingSchema.parse({
-          serviceId,
-          environmentId,
-          expectedVersion: binding?.version ?? null,
-          enabled,
-          policyId: policyId || null,
-        }),
-      );
-      if (current === generation.current) {
+  function refresh() {
+    setReload((value) => value + 1);
+    policies.refresh();
+  }
+  function save() {
+    if (!canManage || !loaded) return;
+    void run(
+      async () =>
+        client.configureBinding(
+          writeDetectionBindingSchema.parse({
+            serviceId,
+            environmentId,
+            expectedVersion: binding?.version ?? null,
+            enabled,
+            policyId: policyId || null,
+          }),
+        ),
+      (value) => {
         setBinding(value);
         setEnabled(value.enabled);
         setPolicyId(value.policyId ?? "");
-      }
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+      },
+    );
   }
   const options = policies.items.filter(
     (policy) => policy.serviceId === serviceId,
@@ -93,21 +86,18 @@ export function DetectionBindingEditor({
       {((!loaded && !error) || policies.loading || pending) && (
         <p role="status">{t("settings.loading")}</p>
       )}
-      {(error || policies.error) && <p role="alert">{t("detection.error")}</p>}
-      <button
-        style={styles.button}
-        disabled={pending}
-        onClick={() => {
-          setReload((value) => value + 1);
-          policies.refresh();
-        }}
-      >
+      <SaveError
+        error={error ?? (policies.error ? "detection.error" : undefined)}
+        onLoad={refresh}
+        t={t}
+      />
+      <button style={styles.button} disabled={pending} onClick={refresh}>
         {t("settings.refresh")}
       </button>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          save();
         }}
       >
         <fieldset

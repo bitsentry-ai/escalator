@@ -10,6 +10,7 @@ import type { ProbesClient } from "../probes-client.js";
 import { readProbeForm } from "./form.js";
 import { styles } from "../incidents/styles.js";
 import {
+  SaveError,
   ServiceEnvironmentFields,
   useSubmitState,
 } from "../shared/editor-helpers.js";
@@ -39,7 +40,7 @@ export function ProbeEditor({
     error,
     setError,
     run,
-  } = useSubmitState<"invalid" | "saveError" | undefined>(undefined);
+  } = useSubmitState("probes.saveError", Boolean(initial));
   async function write(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManage) return;
@@ -48,7 +49,7 @@ export function ProbeEditor({
     try {
       input = readProbeForm(values, initial);
     } catch {
-      setError("invalid");
+      setError("probes.invalid");
       return;
     }
     await run(
@@ -57,15 +58,14 @@ export function ProbeEditor({
           ? client.update(input.input)
           : client.create(input.input),
       onSaved,
-      "saveError",
     );
   }
   async function disable() {
     if (!initial || !canManage) return;
     await run(
-      () => client.disable({ id: initial.id, expectedVersion: initial.version }),
+      () =>
+        client.disable({ id: initial.id, expectedVersion: initial.version }),
       onSaved,
-      "saveError",
     );
   }
   return (
@@ -78,7 +78,17 @@ export function ProbeEditor({
           <time dateTime={initial.updatedAt}>{initial.updatedAt}</time>
         </p>
       )}
-      {error && <p role="alert">{t(`probes.${error}`)}</p>}
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial &&
+          void run(
+            async () => (await client.get({ id: initial.id })).probe,
+            onSaved,
+          )
+        }
+        t={t}
+      />
       <form onSubmit={(event) => void write(event)}>
         <fieldset style={styles.form} disabled={!canManage || saving}>
           <label style={styles.label}>

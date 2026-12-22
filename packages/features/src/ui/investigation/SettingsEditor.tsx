@@ -1,5 +1,5 @@
 import { ModelCredentialForm } from "./ModelCredentialForm.js";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { InvestigationSettings } from "../../contracts/index.js";
 import type { InvestigationSettingsClient } from "../investigation-settings-client.js";
 import {
@@ -9,6 +9,7 @@ import {
 } from "./form.js";
 import { SourceSelection } from "./SourceSelection.js";
 import { styles } from "../incidents/styles.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 export function SettingsEditor({
   client,
   scope,
@@ -25,39 +26,22 @@ export function SettingsEditor({
   t: (key: string) => string;
 }) {
   const [form, setForm] = useState(() => investigationForm(initial));
-  const [pending, setPending] = useState(false),
-    [error, setError] = useState(false);
-  const generation = useRef(0),
-    busy = useRef(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [client],
+  const { pending, error, run } = useSubmitState(
+    "investigationSettings.saveError",
+    true,
   );
   const change = <K extends keyof InvestigationForm>(
     key: K,
     value: InvestigationForm[K],
   ) => setForm((previous) => ({ ...previous, [key]: value }));
-  async function save() {
-    if (!canManage || busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    const current = generation.current;
-    try {
+  function save() {
+    if (!canManage) return;
+    void run(async () => {
       const request = investigationInput(form, scope, initial);
-      if (request.kind === "create") await client.create(request.input);
-      else await client.update(request.input);
-      if (current === generation.current) onSaved();
-    } catch {
-      if (current === generation.current) setError(true);
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+      return request.kind === "create"
+        ? client.create(request.input)
+        : client.update(request.input);
+    }, onSaved);
   }
   return (
     <section>
@@ -72,7 +56,7 @@ export function SettingsEditor({
         style={styles.card}
         onSubmit={(e) => {
           e.preventDefault();
-          void save();
+          save();
         }}
       >
         <p>{t("investigationSettings.destinationGuidance")}</p>
@@ -82,7 +66,7 @@ export function SettingsEditor({
             {t("investigationSettings.revision")}: {initial.profile.revision}
           </p>
         )}
-        {error && <p role="alert">{t("investigationSettings.saveError")}</p>}
+        <SaveError error={error} onLoad={onSaved} t={t} />
         <fieldset disabled={pending || !canManage} style={styles.form}>
           <legend>{t("investigationSettings.model")}</legend>
           <label>

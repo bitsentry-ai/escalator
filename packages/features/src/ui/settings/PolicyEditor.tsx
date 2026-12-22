@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   defaultEscalationSteps,
   writePolicySchema,
@@ -10,6 +10,7 @@ import {
 } from "../../contracts/index.js";
 import type { PagingSettingsClient } from "../settings-client.js";
 import { styles } from "../incidents/styles.js";
+import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
 import { PreviewPicker } from "./PreviewPicker.js";
 import { RecipientPicker } from "./RecipientPicker.js";
 export function PolicyEditor({
@@ -20,6 +21,7 @@ export function PolicyEditor({
   client,
   canManage,
   onSaved,
+  onLoad,
   onCancel,
   t,
 }: {
@@ -30,6 +32,7 @@ export function PolicyEditor({
   responders: Responder[];
   client: PagingSettingsClient;
   onSaved: () => void;
+  onLoad: () => void;
   onCancel: () => void;
   t: (key: string) => string;
 }) {
@@ -71,46 +74,31 @@ export function PolicyEditor({
   );
   const [primaryReviewed, setPrimaryReviewed] = useState(false);
   const [peerReviewed, setPeerReviewed] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
-  const generation = useRef(0);
-  const busy = useRef(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
+  const { pending, error, setError, run } = useSubmitState(
+    "settings.saveError",
+    Boolean(initial),
   );
-  async function save() {
-    if (busy.current || !canManage) return;
+  function save() {
+    if (!canManage) return;
     if (draft.enabled && (!primaryReviewed || !peerReviewed)) {
       setError("policy.reviewRequired");
       return;
     }
-    const current = generation.current;
-    busy.current = true;
-    setPending(true);
-    setError(undefined);
-    try {
-      const input = writePolicySchema.parse({
-        ...draft,
-        terminal: {
-          action: "notify_operator",
-          reminderIntervalMs: Number(reminderMinutes) * 60000,
-          maxReminders: Number(reminders),
-          notifyResponderIds: operators,
-        },
-      });
-      await client.writePolicy(input);
-      if (current === generation.current) onSaved();
-    } catch {
-      if (current === generation.current) setError("settings.saveError");
-    } finally {
-      if (current === generation.current) {
-        busy.current = false;
-        setPending(false);
-      }
-    }
+    void run(
+      async () =>
+        client.writePolicy(
+          writePolicySchema.parse({
+            ...draft,
+            terminal: {
+              action: "notify_operator",
+              reminderIntervalMs: Number(reminderMinutes) * 60000,
+              maxReminders: Number(reminders),
+              notifyResponderIds: operators,
+            },
+          }),
+        ),
+      onSaved,
+    );
   }
   const choices = schedules.filter(
     (schedule) => schedule.serviceId === draft.serviceId,
@@ -120,7 +108,7 @@ export function PolicyEditor({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          save();
         }}
       >
         <fieldset disabled={pending || !canManage} style={styles.form}>
@@ -396,7 +384,7 @@ export function PolicyEditor({
         {t(canManage ? "settings.discard" : "settings.close")}
       </button>
       {pending && <p role="status">{t("settings.saving")}</p>}
-      {error && <p role="alert">{t(error)}</p>}
+      <SaveError error={error} onLoad={onLoad} t={t} />
     </section>
   );
 }

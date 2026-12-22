@@ -12,6 +12,7 @@ import { MonitoringCredentialForm } from "../monitoring/MonitoringCredentialForm
 import { styles } from "../incidents/styles.js";
 import { readSourceForm, readProviderForm } from "./form.js";
 import {
+  SaveError,
   ServiceEnvironmentFields,
   useSubmitState,
 } from "../shared/editor-helpers.js";
@@ -35,7 +36,10 @@ export function SourceEditor({
   const [mode, setMode] = useState("generic");
   const [secret, setSecret] = useState(initial?.authSecretId ?? "");
   const [revision, setRevision] = useState(0);
-  const { pending, error, run } = useSubmitState(false);
+  const { pending, error, run } = useSubmitState(
+    "sources.error",
+    Boolean(initial),
+  );
   const managed =
     initial && ["probe", "heartbeat", "metrics"].includes(initial.kind);
   const signed = initial?.intake
@@ -48,18 +52,14 @@ export function SourceEditor({
     event.preventDefault();
     if (!canManage || managed) return;
     const form = new FormData(event.currentTarget);
-    await run(
-      () => {
-        if (provider && initial)
-          return client.updateProvider(readProviderForm(form, initial));
-        const command = readSourceForm(form, initial);
-        if (command.kind === "update") return client.update(command.input);
-        if (command.kind === "generic") return client.create(command.input);
-        return client.createProvider(command.input);
-      },
-      onSaved,
-      true,
-    );
+    await run(() => {
+      if (provider && initial)
+        return client.updateProvider(readProviderForm(form, initial));
+      const command = readSourceForm(form, initial);
+      if (command.kind === "update") return client.update(command.input);
+      if (command.kind === "generic") return client.create(command.input);
+      return client.createProvider(command.input);
+    }, onSaved);
   }
   if (managed) return <p>{t("sources.managed")}</p>;
   const credential = canManage ? (
@@ -85,7 +85,13 @@ export function SourceEditor({
           {t("probes.version")} {initial.version} · {initial.kind}
         </p>
       )}
-      {error && <p role="alert">{t("sources.error")}</p>}
+      <SaveError
+        error={error}
+        onLoad={() =>
+          initial && void run(() => client.get({ id: initial.id }), onSaved)
+        }
+        t={t}
+      />
       <form onSubmit={(event) => void save(event)}>
         <fieldset disabled={!canManage || pending} style={styles.form}>
           <label style={styles.label}>
