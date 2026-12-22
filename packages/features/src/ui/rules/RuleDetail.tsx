@@ -239,7 +239,7 @@ export function RuleDetail({
       )}
       {action.error && <p role="alert">{t("rules.actionError")}</p>}
       <RuleHistory
-        key={`${id}:${reload}`}
+        key={`history:${id}:${reload}`}
         client={client}
         scope={scope}
         t={t}

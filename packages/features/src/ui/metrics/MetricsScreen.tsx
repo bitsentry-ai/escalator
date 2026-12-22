@@ -1,12 +1,22 @@
-import { useState } from "react";
 import type { MetricMonitor } from "../../contracts/index.js";
 import type { MetricsClient } from "../metrics-client.js";
-import { useIncidentCollection as useCollection } from "../incidents/useIncidentCollection.js";
-import { styles } from "../incidents/styles.js";
-import { MetricEditor } from "./MetricEditor.js";
-import { MetricStatus } from "./MetricStatus.js";
+import { MonitoringListScreen } from "../shared/MonitoringListScreen.js";
 import { DetectionBindingEditor } from "../detection/DetectionBindingEditor.js";
+import { MetricEditor } from "./MetricEditor.js";
 import { MetricHistory } from "./MetricHistory.js";
+import { MetricStatus } from "./MetricStatus.js";
+
+const LABELS = {
+  heading: "metrics.heading",
+  guidance: "metrics.guidance",
+  loading: "sources.loading",
+  error: "sources.error",
+  refresh: "sources.refresh",
+  create: "metrics.create",
+  empty: "metrics.empty",
+  moreItems: "metrics.more",
+};
+
 export function MetricsScreen({
   client,
   canManage,
@@ -16,140 +26,68 @@ export function MetricsScreen({
   canManage: boolean;
   t: (key: string) => string;
 }) {
-  const sources = useCollection(client.list);
-  const services = useCollection(client.services);
-  const environments = useCollection(client.environments);
-  const [selection, setSelection] = useState<{
-    client: MetricsClient;
-    source: MetricMonitor | null;
-  }>();
-  const selected = selection?.client === client ? selection.source : undefined;
-  const loading = sources.loading || services.loading || environments.loading;
-
   return (
-    <section aria-label={t("metrics.heading")}>
-      <h1>{t("metrics.heading")}</h1>
-      <p>{t("metrics.guidance")}</p>
-      {loading && <p role="status">{t("sources.loading")}</p>}
-      {(sources.error || services.error || environments.error) && (
-        <p role="alert">{t("sources.error")}</p>
+    <MonitoringListScreen<MetricMonitor, MetricsClient>
+      client={client}
+      canManage={canManage}
+      t={t}
+      labels={LABELS}
+      renderMeta={(source, services, environments) => (
+        <>
+          {" · "}
+          {source.enabled ? t("probes.enabled") : t("probes.disabled")}
+          {" · "}
+          {services.find((value) => value.id === source.serviceId)?.name ??
+            source.serviceId}
+          {" · "}
+          {environments.find((value) => value.id === source.environmentId)
+            ?.name ?? source.environmentId}
+        </>
       )}
-      <button
-        style={styles.button}
-        disabled={loading}
-        onClick={() => {
-          sources.refresh();
-          services.refresh();
-          environments.refresh();
-          setSelection(undefined);
-        }}
-      >
-        {t("sources.refresh")}
-      </button>
-      {canManage && (
-        <button
-          style={styles.button}
-          disabled={loading || selected === null}
-          onClick={() => setSelection({ client, source: null })}
-        >
-          {t("metrics.create")}
-        </button>
+      renderDetail={({ selected, services, environments, onSaved }) => (
+        <>
+          {selected !== undefined && (
+            <MetricEditor
+              key={selected ? `${selected.id}:${selected.version}` : "new"}
+              client={client}
+              initial={selected ?? undefined}
+              services={services}
+              environments={environments}
+              canManage={canManage}
+              t={t}
+              onSaved={onSaved}
+            />
+          )}
+          {selected && (
+            <MetricHistory
+              key={selected.id}
+              client={client}
+              id={selected.id}
+              version={selected.version}
+              t={t}
+            />
+          )}
+          {selected && (
+            <MetricStatus
+              key={`status:${selected.id}:${selected.version}`}
+              client={client}
+              id={selected.id}
+              version={selected.version}
+              t={t}
+            />
+          )}
+          {selected && (
+            <DetectionBindingEditor
+              key={`${selected.serviceId}:${selected.environmentId}`}
+              client={client}
+              serviceId={selected.serviceId}
+              environmentId={selected.environmentId}
+              canManage={canManage}
+              t={t}
+            />
+          )}
+        </>
       )}
-      {!sources.loading && !sources.error && !sources.items.length && (
-        <p>{t("metrics.empty")}</p>
-      )}
-      <ul>
-        {sources.items.map((source) => (
-          <li key={source.id}>
-            <button
-              style={styles.button}
-              aria-pressed={selected?.id === source.id}
-              onClick={() => setSelection({ client, source })}
-            >
-              {source.name}
-            </button>
-            {" · "}
-            {source.enabled ? t("probes.enabled") : t("probes.disabled")}
-            {" · "}
-            {services.items.find((value) => value.id === source.serviceId)
-              ?.name ?? source.serviceId}
-            {" · "}
-            {environments.items.find(
-              (value) => value.id === source.environmentId,
-            )?.name ?? source.environmentId}
-          </li>
-        ))}
-      </ul>
-      {sources.next && (
-        <button
-          style={styles.button}
-          disabled={sources.loading}
-          onClick={() => void sources.more()}
-        >
-          {t("metrics.more")}
-        </button>
-      )}
-      {services.next && (
-        <button
-          style={styles.button}
-          disabled={services.loading}
-          onClick={() => void services.more()}
-        >
-          {t("probes.moreServices")}
-        </button>
-      )}
-      {environments.next && (
-        <button
-          style={styles.button}
-          disabled={environments.loading}
-          onClick={() => void environments.more()}
-        >
-          {t("probes.moreEnvironments")}
-        </button>
-      )}
-      {selected !== undefined && (
-        <MetricEditor
-          key={selected ? selected.id + ":" + selected.version : "new"}
-          client={client}
-          initial={selected ?? undefined}
-          services={services.items}
-          environments={environments.items}
-          canManage={canManage}
-          t={t}
-          onSaved={(source) => {
-            setSelection({ client, source });
-            sources.refresh();
-          }}
-        />
-      )}
-      {selected && (
-        <MetricHistory
-          key={selected.id}
-          client={client}
-          id={selected.id}
-          version={selected.version}
-          t={t}
-        />
-      )}
-      {selected && (
-        <MetricStatus
-          key={selected.id + ":" + selected.version}
-          client={client}
-          id={selected.id}
-          version={selected.version}
-          t={t}
-        />
-      )}
-      {selected && (
-        <DetectionBindingEditor
-          key={selected.serviceId + ":" + selected.environmentId}
-          client={client}
-          serviceId={selected.serviceId}
-          environmentId={selected.environmentId}
-          canManage={canManage}
-          t={t}
-        />
-      )}
-    </section>
+    />
   );
 }

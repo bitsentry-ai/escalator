@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Pool } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { PostgresHealthReader } from "../../src/platform/health/postgres-health.reader.js";
+import { batchReply } from "../support/pg-batch.js";
 const scope = workspaceIdSchema.parse("local-health");
 const now = new Date("2026-10-03T00:00:00.000Z");
 function fixture(
@@ -20,16 +21,7 @@ function fixture(
   const client = {
     async query(sql: string, values?: unknown[]) {
       queries.push({ sql, values });
-      if (sql.includes("FROM escalator_compatibility"))
-        return {
-          rows: [
-            {
-              schemaVersion: 1,
-              minimumContractVersion: 1,
-              maximumContractVersion: 1,
-            },
-          ],
-        };
+      if (sql.startsWith("BEGIN")) return batchReply(sql, () => ({ rows: [] }));
       return { rows: sql.includes("AS database_now") ? rows : [] };
     },
     release(destroy?: boolean) {
@@ -62,11 +54,11 @@ test("health reads use one scoped read-only snapshot with bounded SQL", async ()
   assert.equal(result.databaseNow, now.toISOString());
   assert.equal(result.oldestDueJobAt, "2026-10-02T23:58:00.000Z");
   assert.equal(result.oldestDuePagingAt, "2026-10-02T23:59:00.000Z");
-  assert.equal(f.queries[0].sql, "BEGIN READ ONLY");
-  assert.ok(f.queries.some((q) => q.sql.includes("statement_timeout = '1s'")));
-  assert.deepEqual(
-    f.queries.find((q) => q.sql.includes("set_config"))?.values,
-    [scope],
+  assert.match(f.queries[0].sql, /^BEGIN READ ONLY; /);
+  assert.match(f.queries[0].sql, /statement_timeout = '1s'/);
+  assert.match(
+    f.queries[0].sql,
+    /set_config\('app\.workspace_id', 'local-health', true\).* FROM escalator_compatibility WHERE id=1$/,
   );
   const query = f.queries.find((q) => q.sql.includes("AS database_now"))!;
   assert.deepEqual(query.values, [scope, "health.watchdog."]);
@@ -186,7 +178,12 @@ test("missing or incompatible metadata cannot produce a healthy queue snapshot",
       original = f.client.query.bind(f.client);
     f.client.query = async (sql, values) =>
       sql.includes("FROM escalator_compatibility")
-        ? { rows }
+        ? sql.split("; ").map((_, index, all) => ({
+            rows:
+              index === all.length - 1
+                ? rows.map((row) => ({ ...row, now }))
+                : [],
+          }))
         : original(sql, values);
     await assert.rejects(
       f.reader.read(scope, new AbortController().signal),

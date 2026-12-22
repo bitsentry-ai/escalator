@@ -5,10 +5,11 @@ import {
   workspaceIdSchema,
   ruleHistoryQuerySchema,
 } from "@bitsentry-escalator/features/contracts";
-import { PostgresRuleHistoryRepository } from "../../src/platform/database/rule-history.repository.js";
+import { PostgresRuleHistoryRepository } from "../../src/platform/database/repositories.js";
 import { ruleHistorySql } from "../../src/platform/database/rule-history-sql.js";
 import { ruleReplayCaptureSql } from "../../src/platform/database/rule-replay-capture-sql.js";
 import { mixedParameterCasts } from "./parameter-casts.js";
+import { batchReply } from "../support/pg-batch.js";
 const scope = workspaceIdSchema.parse("org_a");
 const query = ruleHistoryQuerySchema.parse({
   kind: "probe",
@@ -26,6 +27,8 @@ function fixture(missing = false) {
     connect: async () => ({
       query: async (sql: string, values: unknown[] = []) => {
         calls.push({ sql, values });
+        if (sql.startsWith("BEGIN"))
+          return batchReply(sql, () => ({ rows: [] }));
         return {
           rows:
             sql.startsWith("WITH configurations") && !missing
@@ -72,8 +75,8 @@ test("standalone history binds tenant and source values and releases after commi
     ],
   );
   assert.ok(
-    f.calls.some(
-      (row) => row.sql.includes("app.workspace_id") && row.values[0] === scope,
+    f.calls.some((row) =>
+      row.sql.includes(`set_config('app.workspace_id', '${scope}', true)`),
     ),
   );
   assert.equal(f.calls.at(-1)!.sql, "COMMIT");

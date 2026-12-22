@@ -7,6 +7,7 @@ import {
 import type {
   DurableWorkStore,
   WorkIntent,
+  WorkDueQuery,
   WorkLease,
   WorkQueue,
   WorkResult,
@@ -30,6 +31,15 @@ const claimSchema = z
     token: opaqueIdSchema,
     leaseMs: z.number().int().min(1).max(300_000),
     kinds: z.array(kind).max(128),
+  })
+  .strict();
+const distinct = (values: string[]) => new Set(values).size === values.length;
+const dueSchema = z
+  .object({
+    workspaceId: workspaceIdSchema,
+    queue: queueSchema,
+    kinds: z.array(kind).min(1).max(128).refine(distinct),
+    limit: z.number().int().min(1).max(64),
   })
   .strict();
 const fenceSchema = z.object({
@@ -82,6 +92,9 @@ export function validateWorkClaim(
   input: Parameters<DurableWorkStore["claim"]>[0],
 ): void {
   claimSchema.parse(input);
+}
+export function validateWorkDue(input: WorkDueQuery): void {
+  dueSchema.parse(input);
 }
 export function validateWorkResult(lease: WorkLease, result: WorkResult): void {
   fenceSchema.parse(lease);

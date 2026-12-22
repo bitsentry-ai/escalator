@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
-import { loadSecretKeys } from "./secrets.module.js";
+import { loadSecretKeys } from "./keyring.js";
 import {
   PostgresSecretWriter,
   SecretRotationOperator,

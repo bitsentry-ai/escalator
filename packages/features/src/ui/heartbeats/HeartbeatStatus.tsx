@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import type { HeartbeatsClient } from "../heartbeats-client.js";
-import type { HeartbeatState } from "../../contracts/index.js";
 import { styles } from "../incidents/styles.js";
+import { useAsyncResource } from "../shared/useAsyncResource.js";
+
 export function HeartbeatStatus({
   client,
   id,
@@ -13,39 +13,15 @@ export function HeartbeatStatus({
   version: number;
   t: (key: string) => string;
 }) {
-  const [state, setState] = useState<HeartbeatState | null>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(false);
-    setState(undefined);
-    void client
-      .get({ id })
-      .then((detail) => {
-        if (active) setState(detail.state);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, id, version, reload]);
+  const { data: state, loading, error, refresh } = useAsyncResource(
+    async () => (await client.get({ id })).state,
+    [client, id, version],
+  );
   return (
     <section aria-label={t("heartbeats.status")}>
       <h3>{t("heartbeats.status")}</h3>
       <p>{t("monitoring.snapshotHelp")}</p>
-      <button
-        style={styles.button}
-        disabled={loading}
-        onClick={() => setReload((value) => value + 1)}
-      >
+      <button style={styles.button} disabled={loading} onClick={refresh}>
         {t("sources.refresh")}
       </button>
       {loading && <p role="status">{t("sources.loading")}</p>}

@@ -9,7 +9,7 @@ import {
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { HeartbeatIntake } from "@bitsentry-escalator/features/application";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresHeartbeatRepository } from "../../src/platform/database/heartbeats.repository.js";
+import { PostgresHeartbeatRepository } from "../../src/platform/database/repositories.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()
   ? {}

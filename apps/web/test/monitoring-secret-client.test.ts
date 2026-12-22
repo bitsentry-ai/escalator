@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { metricsClient } from "../src/routes/metrics/metrics-client.js";
-import { probesClient } from "../src/routes/probes/probes-client.js";
+import { metricsClient, probesClient } from "../src/routes/clients.js";
 import type { LocalAuthClient } from "../src/auth/auth-client.js";
 
 // Query input travels in the URL, so credential-bearing calls must be mutations.

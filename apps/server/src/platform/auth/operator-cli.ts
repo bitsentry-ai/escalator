@@ -1,7 +1,7 @@
 import { Pool } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { PostgresAccountSecurity } from "./account-security.repository.js";
-import { loadSecretKeys } from "../secrets/secrets.module.js";
+import { loadSecretKeys } from "../secrets/keyring.js";
 import { writeOperatorGrant } from "./operator-grant.js";
 async function main() {
   const [command, login] = process.argv.slice(2);

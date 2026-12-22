@@ -1,4 +1,3 @@
-import type { OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
 import {
   buildSharingBatch,
   type FaultBuffer,
@@ -24,9 +23,7 @@ export interface ReportSharingLoopOptions {
 export const sharingNotice =
   "Report sharing is on: once a day a report of counts and up to 20 scrubbed errors (a subset of the EscalatorFault log lines) is sent to BitSentry. To turn it off, set ESCALATOR_TELEMETRY=off in app.env and restart. See docs/diagnostics.md.";
 /** Never throws into the server and never records its own failures as faults. */
-export class ReportSharingLoop
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class ReportSharingLoop {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
   private controller: AbortController | undefined;

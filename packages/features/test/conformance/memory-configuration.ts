@@ -9,6 +9,7 @@ import type {
   ConfigurationRecordStore,
 } from "../../src/application/configuration/ports.js";
 import { PersistenceError } from "../../src/application/ports/persistence.js";
+import { compareCodeUnits } from "../../src/contracts/ordering.js";
 import { MemoryPagingRepository } from "./memory-paging.js";
 /** The schedule or responder a child record belongs to. */
 function parentOf(row: object): unknown {
@@ -81,7 +82,28 @@ export class MemoryConfigurationRepository implements ConfigurationRepository {
           data[kind][index] = structuredClone(value);
         },
         routingContacts: async (id) =>
-          structuredClone(rows("contacts").filter((r) => r.responderId === id)),
+          structuredClone(
+            rows("contacts")
+              .filter((r) => r.responderId === id)
+              .sort((a, b) => compareCodeUnits(a.id, b.id)),
+          ),
+        routingContactsFor: async (ids) => {
+          const wanted = new Set(ids);
+          const grouped = new Map<string, unknown[]>();
+          const sorted = rows("contacts")
+            .filter((r) => wanted.has(r.responderId))
+            .sort(
+              (a, b) =>
+                compareCodeUnits(a.responderId, b.responderId) ||
+                compareCodeUnits(a.id, b.id),
+            );
+          for (const row of sorted) {
+            const list = grouped.get(row.responderId) ?? [];
+            list.push(structuredClone(row));
+            grouped.set(row.responderId, list);
+          }
+          return grouped;
+        },
         contactCount: async (id) =>
           rows("contacts").filter((r) => r.responderId === id).length,
         secretExists: async (id, channel) =>

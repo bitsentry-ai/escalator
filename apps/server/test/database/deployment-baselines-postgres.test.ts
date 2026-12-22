@@ -21,10 +21,10 @@ import {
   probeJobId,
   metricPointAt,
 } from "@bitsentry-escalator/features/application";
-import { PostgresDeploymentBaselineRepository } from "../../src/platform/database/deployment-baseline.repository.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
+import { PostgresDeploymentBaselineRepository } from "../../src/platform/database/repositories.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { PostgresReplayPruneRepository } from "../../src/platform/database/retention-prune.repository.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";

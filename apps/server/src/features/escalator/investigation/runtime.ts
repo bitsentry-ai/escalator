@@ -1,9 +1,5 @@
 import { RepositoryConnections } from "@bitsentry-escalator/features/investigation";
 import { randomUUID } from "node:crypto";
-import type {
-  OnApplicationBootstrap,
-  OnApplicationShutdown,
-} from "@nestjs/common";
 import { Pool } from "pg";
 import {
   workspaceIdSchema,
@@ -19,9 +15,7 @@ import { standaloneInvestigationConfiguration } from "./configuration.js";
 import { standaloneInvestigationExecution } from "./execution.js";
 import type { StandaloneInvestigationDeployment } from "./deployment.js";
 /** Own pool and timer; no registration in the paging consumer or Bull. */
-export class StandaloneInvestigationRuntime
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
+export class StandaloneInvestigationRuntime {
   private readonly pool: Pool | undefined;
   private readonly consumer: InvestigationConsumer | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;

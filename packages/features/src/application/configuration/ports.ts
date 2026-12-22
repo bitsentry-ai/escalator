@@ -69,6 +69,9 @@ export interface ConfigurationRecordStore {
   ): Promise<void>;
   /** Raw rows let routing isolate malformed contacts without failing the step. */
   routingContacts(responderId: string): Promise<unknown[]>;
+  routingContactsFor(
+    responderIds: readonly string[],
+  ): Promise<Map<string, unknown[]>>;
   /** Serializes contact saves for this responder before counting. */
   contactCount(responderId: string): Promise<number>;
   secretExists(

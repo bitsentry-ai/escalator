@@ -1,4 +1,4 @@
-import { PostgresRuleProposalRepository } from "./rule-proposal.repository.js";
+import { PostgresRuleProposalRepository } from "./repositories.js";
 import { RuleProposalEvaluation } from "@bitsentry-escalator/features/application";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -18,6 +18,7 @@ import {
   type FoundationTransaction,
 } from "@bitsentry-escalator/features/application";
 import { PostgresFoundationRepository } from "./foundation.repository.js";
+import { boundedScope } from "./scoped.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
 type Job = {
   state: string;
@@ -57,10 +58,9 @@ export class PostgresRuleProposalClaims implements RuleProposalClaims {
         new PostgresFoundationRepository(pool).withConnection(
           scope,
           async (base, db) => {
-            await db.query("SET LOCAL statement_timeout = '5s'");
-            await db.query("SET LOCAL lock_timeout = '1s'");
             return work(db, base, fence);
           },
+          boundedScope,
         ),
       10000,
       () => performance.now(),

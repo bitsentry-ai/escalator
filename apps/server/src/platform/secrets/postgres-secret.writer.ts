@@ -1,3 +1,4 @@
+import { scopedTransaction } from "../database/scoped.js";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -32,23 +33,15 @@ export class PostgresSecretWriter {
       !hasCapability(actor.role, "secret:manage")
     )
       throw new SecretAccessError();
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("SET LOCAL statement_timeout = '5s'");
-      await client.query("SET LOCAL lock_timeout = '1s'");
-      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
-        actor.workspaceId,
-      ]);
-      const result = await work(client);
-      await client.query("COMMIT");
-      return result;
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    return scopedTransaction(
+      this.pool,
+      actor.workspaceId,
+      {
+        statementTimeout: "5s",
+        compatibility: "none",
+      },
+      work,
+    );
   }
   private async audit(
     client: PoolClient,

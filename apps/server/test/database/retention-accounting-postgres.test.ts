@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { retentionAccountingConformance } from "@escalator-test/retention-accounting";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresRetentionPolicyRepository } from "../../src/platform/database/retention-policy.repository.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
+import { PostgresRetentionPolicyRepository } from "../../src/platform/database/repositories.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 retentionAccountingConformance(
   "standalone PostgreSQL retention accounting",

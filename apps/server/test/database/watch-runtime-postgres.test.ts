@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { watchRuntimeConformance } from "@escalator-test/watch-runtime";
-import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/deployment-watch-runtime.repository.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";

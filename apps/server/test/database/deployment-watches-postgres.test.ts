@@ -14,12 +14,12 @@ import {
   seedDeploymentFixture,
   fixtureDeployment,
 } from "@escalator-test/deployments";
-import { PostgresDeploymentWatchRepository } from "../../src/platform/database/deployment-watch.repository.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresDeploymentWatchRepository } from "../../src/platform/database/repositories.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 const options = testDatabaseConfigured()
   ? {}
   : {

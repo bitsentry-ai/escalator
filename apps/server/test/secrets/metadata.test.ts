@@ -8,6 +8,7 @@ import {
   responderIdSchema,
   type Actor,
 } from "@bitsentry-escalator/features/contracts";
+import { batchReply } from "../support/pg-batch.js";
 test("metadata selection is bounded and scoped without decrypting credentials", async () => {
   const calls: { sql: string; values: unknown[] }[] = [];
   let releases = 0;
@@ -15,6 +16,8 @@ test("metadata selection is bounded and scoped without decrypting credentials", 
     connect: async () => ({
       query: async (sql: string, values: unknown[] = []) => {
         calls.push({ sql, values });
+        if (sql.startsWith("BEGIN"))
+          return batchReply(sql, () => ({ rows: [] }));
         return {
           rows: sql.includes("SELECT id,name")
             ? [
@@ -44,8 +47,8 @@ test("metadata selection is bounded and scoped without decrypting credentials", 
     next: "c",
   });
   assert.ok(
-    calls.some(
-      (call) => call.sql.includes("set_config") && call.values[0] === "local",
+    calls.some((call) =>
+      call.sql.includes("set_config('app.workspace_id', 'local', true)"),
     ),
   );
   const select = calls.find((call) => call.sql.includes("SELECT id,name"))!;
@@ -66,6 +69,8 @@ test("channel credentials retain channel metadata across create and list", async
   const pool = {
     connect: async () => ({
       query: async (sql: string, values: unknown[] = []) => {
+        if (sql.startsWith("BEGIN"))
+          return batchReply(sql, () => ({ rows: [] }));
         if (sql.startsWith("INSERT INTO escalator_secret"))
           stored = {
             id: String(values[1]),

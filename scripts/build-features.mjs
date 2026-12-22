@@ -1,25 +1,19 @@
 import { build } from "esbuild";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 rmSync("dist", { recursive: true, force: true });
-for (const [format, args] of [
-  ["cjs", []],
-  ["esm", ["--module", "ES2022", "--moduleResolution", "bundler"]],
-]) {
-  const result = spawnSync(
-    "pnpm",
-    [
-      "exec",
-      "tsc",
-      "-p",
-      "tsconfig.json",
-      "--outDir",
-      `dist/${format}`,
-      ...args,
-    ],
-    { stdio: "inherit", shell: process.platform === "win32" },
-  );
-  if (result.status !== 0) process.exit(result.status ?? 1);
+const result = spawnSync(
+  "pnpm",
+  ["exec", "tsc", "-p", "tsconfig.json", "--outDir", "dist/cjs"],
+  { stdio: "inherit", shell: process.platform === "win32" },
+);
+if (result.status !== 0) process.exit(result.status ?? 1);
+// Declarations are module-format neutral; ESM JavaScript comes from the bundles below.
+cpSync("dist/cjs", "dist/esm", {
+  recursive: true,
+  filter: (source) => !/\.js$/.test(source),
+});
+for (const format of ["cjs", "esm"]) {
   mkdirSync(`dist/${format}`, { recursive: true });
   writeFileSync(
     `dist/${format}/package.json`,

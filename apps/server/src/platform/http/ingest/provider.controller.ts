@@ -1,20 +1,16 @@
-import { Controller, Post, Param, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import {
   ProviderHttp,
   type ProviderRoute,
 } from "@bitsentry-escalator/features/application";
 
-/** Provider authentication is performed by shared intake, never cookie sessions. */
-@Controller("v1/ingest/providers")
 export class ProviderIngestController {
   constructor(private readonly http: ProviderHttp) {}
-  @Post(":provider/:reference")
   async accept(
-    @Param("provider") provider: ProviderRoute,
-    @Param("reference") reference: string,
-    @Req() req: Request,
-    @Res() res: Response,
+    provider: ProviderRoute,
+    reference: string,
+    req: Request,
+    res: Response,
   ) {
     const body: unknown = req.body;
     delete req.body;

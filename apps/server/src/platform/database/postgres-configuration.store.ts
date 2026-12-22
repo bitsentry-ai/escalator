@@ -12,8 +12,14 @@ import type {
   ConfigurationRecordMap,
   ConfigurationRecordStore,
 } from "@bitsentry-escalator/features/application";
+import {
+  encodeJsonb,
+  hasProviderSecret,
+  listJsonbKeyset,
+  readJsonb,
+  snake,
+} from "./pg-jsonb.js";
 
-// Static identifiers only: caller input never selects a SQL table or column.
 const tables = {
   schedules: {
     table: "escalator_schedule",
@@ -48,8 +54,6 @@ const tables = {
     schema: schedulePreviewSchema,
   },
 } as const;
-const snake = (key: string) =>
-  key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
 export function postgresConfigurationStore(
   connection: PoolClient,
@@ -67,38 +71,34 @@ export function postgresConfigurationStore(
     }) as ConfigurationRecordMap[K];
   }
   return {
-    async get(kind, id, lock = false) {
-      const result = await connection.query<{ data: unknown }>(
-        `SELECT data FROM ${tables[kind].table} WHERE workspace_id=$1 AND id=$2${lock ? " FOR UPDATE" : ""}`,
-        [scope, id],
-      );
-      return result.rows[0] ? parse(kind, result.rows[0].data) : undefined;
-    },
-    async list(kind, query, parentId) {
-      const parentColumn = kind === "previews" ? "schedule_id" : "responder_id";
+    get: (kind, id, lock = false) =>
+      readJsonb(
+        connection,
+        scope,
+        tables[kind].table,
+        "id",
+        id,
+        (raw) => parse(kind, raw),
+        lock,
+      ),
+    list(kind, query, parentId) {
       if (parentId !== undefined && !["previews", "contacts"].includes(kind))
-        throw new Error("Unsupported paging parent filter");
-      const filter =
-        parentId === undefined ? "" : " AND " + parentColumn + "=$4";
-      const result = await connection.query<{ data: unknown }>(
-        `SELECT data FROM ${tables[kind].table} WHERE workspace_id=$1 AND ($2::text IS NULL OR id > $2)${filter} ORDER BY id LIMIT $3`,
-        [
-          scope,
-          query.after ?? null,
-          query.limit + 1,
-          ...(parentId === undefined ? [] : [parentId]),
-        ],
+        return Promise.reject(new Error("Unsupported paging parent filter"));
+      return listJsonbKeyset(
+        connection,
+        scope,
+        tables[kind].table,
+        query,
+        (raw) => parse(kind, raw),
+        parentId === undefined
+          ? undefined
+          : {
+              column: kind === "previews" ? "schedule_id" : "responder_id",
+              value: parentId,
+            },
       );
-      const rows = result.rows.map((row) => parse(kind, row.data));
-      return {
-        items: rows.slice(0, query.limit),
-        next: rows.length > query.limit ? rows[query.limit - 1].id : null,
-      };
     },
     async insert(kind, value) {
-      const data = Object.fromEntries(
-        Object.entries(value).filter(([key]) => key !== "workspaceId"),
-      );
       const definition = tables[kind];
       const record: Record<string, unknown> = value;
       const columns = [
@@ -110,25 +110,21 @@ export function postgresConfigurationStore(
       const values = [
         scope,
         value.id,
-        JSON.stringify(data),
+        encodeJsonb(value),
         ...definition.fields.map((field) => record[field]),
       ];
-      const placeholders = values.map((_, i) => `$${i + 1}`).join(",");
       await connection.query(
-        `INSERT INTO ${definition.table} (${columns.join(",")}) VALUES (${placeholders})`,
+        `INSERT INTO ${definition.table} (${columns.join(",")}) VALUES (${values.map((_, i) => `$${i + 1}`).join(",")})`,
         values,
       );
     },
     async replace(kind, value) {
-      const data = Object.fromEntries(
-        Object.entries(value).filter(([key]) => key !== "workspaceId"),
-      );
       const record: Record<string, unknown> = value;
       const definition = tables[kind];
       const values = [
         scope,
         value.id,
-        JSON.stringify(data),
+        encodeJsonb(value),
         ...definition.fields.map((field) => record[field]),
       ];
       const sets = definition.fields.map(
@@ -148,6 +144,24 @@ export function postgresConfigurationStore(
       );
       return result.rows.map((row) => ({ ...row.data, workspaceId: scope }));
     },
+    async routingContactsFor(ids) {
+      const unique = [...new Set(ids)];
+      const grouped = new Map<string, unknown[]>();
+      if (!unique.length) return grouped;
+      const result = await connection.query<{
+        responder_id: string;
+        data: Record<string, unknown>;
+      }>(
+        "SELECT responder_id, data FROM escalator_contact WHERE workspace_id=$1 AND responder_id = ANY($2::text[]) ORDER BY responder_id, id",
+        [scope, unique],
+      );
+      for (const row of result.rows) {
+        const list = grouped.get(row.responder_id) ?? [];
+        list.push({ ...row.data, workspaceId: scope });
+        grouped.set(row.responder_id, list);
+      }
+      return grouped;
+    },
     async contactCount(id) {
       await connection.query(
         "SELECT id FROM escalator_responder WHERE workspace_id=$1 AND id=$2 FOR UPDATE",
@@ -159,12 +173,7 @@ export function postgresConfigurationStore(
       );
       return Number(result.rows[0].count);
     },
-    async secretExists(id, channel) {
-      const result = await connection.query(
-        "SELECT 1 FROM escalator_secret WHERE workspace_id=$1 AND id=$2 AND disabled_at IS NULL AND purpose='provider' AND channel=$3 FOR SHARE",
-        [scope, id, channel],
-      );
-      return result.rowCount === 1;
-    },
+    secretExists: (id, channel) =>
+      hasProviderSecret(connection, scope, id, channel),
   };
 }

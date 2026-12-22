@@ -68,7 +68,7 @@ export function TargetSetup({
       )}
       {grants && target && (
         <GrantPanel
-          key={`${target.id}:${target.revision}`}
+          key={`grants:${target.id}:${target.revision}`}
           client={client}
           target={target}
           canActivate={canActivate}

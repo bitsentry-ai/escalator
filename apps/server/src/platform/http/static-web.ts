@@ -48,7 +48,16 @@ export async function mountStaticWeb(
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.sendFile(index, (error) => {
-      if (error) next(error);
+      if (!error) return;
+      const io = error as NodeJS.ErrnoException;
+      if (
+        io.code === "ECONNABORTED" ||
+        io.code === "ECONNRESET" ||
+        io.code === "EPIPE" ||
+        io.syscall === "write"
+      )
+        return;
+      next(error);
     });
   });
 }

@@ -6,60 +6,75 @@ import {
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
 import type { MetricsRecordStore } from "@bitsentry-escalator/features/application";
-const encode = (value: { workspaceId: string }) =>
-  JSON.stringify(
-    Object.fromEntries(
-      Object.entries(value).filter(([key]) => key !== "workspaceId"),
-    ),
-  );
+import {
+  encodeJsonb,
+  hasProviderSecret,
+  listJsonbKeyset,
+  lockAdvisory,
+  pageOf,
+  readJsonb,
+} from "./pg-jsonb.js";
+
 export function postgresMetricsStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): MetricsRecordStore {
-  const schemas = {
-    monitor: metricMonitorSchema,
-    schedule: metricScheduleSchema,
-    observation: metricObservationSchema,
-  };
-  async function read<K extends keyof typeof schemas>(
-    kind: K,
-    id: string,
-    lock = false,
-  ) {
-    const key = kind === "schedule" ? "monitor_id" : "id";
-    const result = await connection.query<{ data: Record<string, unknown> }>(
-      `SELECT data FROM escalator_metric_${kind} WHERE workspace_id=$1 AND ${key}=$2${lock ? " FOR UPDATE" : ""}`,
-      [scope, id],
-    );
-    return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
-      : undefined;
-  }
   return {
-    async lockCapacity() {
-      await connection.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))::text",
-        [JSON.stringify(["escalator-metric-capacity", scope])],
+    lockCapacity: () =>
+      lockAdvisory(connection, ["escalator-metric-capacity", scope]),
+    async capacitySummary(excludeId) {
+      const result = await connection.query<{
+        count: number;
+        active: number;
+        units: number;
+        invalid: boolean | null;
+      }>(
+        `SELECT
+          COUNT(*)::int AS count,
+          COUNT(*) FILTER (WHERE jsonb_typeof(data->'enabled') = 'boolean' AND (data->>'enabled')::boolean)::int AS active,
+          COALESCE(SUM(
+            CASE
+              WHEN jsonb_typeof(data->'enabled') = 'boolean' AND (data->>'enabled')::boolean
+                AND jsonb_typeof(data->'stepSeconds') = 'number'
+                AND (data->>'stepSeconds')::numeric > 0
+              THEN CEIL(10000::numeric / (data->>'stepSeconds')::numeric)
+              ELSE 0
+            END
+          ), 0)::int AS units,
+          BOOL_OR(
+            jsonb_typeof(data->'enabled') IS DISTINCT FROM 'boolean'
+            OR ((data->>'enabled')::boolean AND (
+              jsonb_typeof(data->'stepSeconds') IS DISTINCT FROM 'number'
+              OR (data->>'stepSeconds')::numeric <= 0
+            ))
+          ) AS invalid
+        FROM escalator_metric_monitor WHERE workspace_id=$1 AND id<>$2`,
+        [scope, excludeId],
       );
+      const row = result.rows[0];
+      if (row.invalid) throw new Error("Invalid metric capacity row");
+      return { count: row.count, active: row.active, units: row.units };
     },
-    async get(id, lock) {
-      const row = await read("monitor", id, lock);
-      return row ? metricMonitorSchema.parse(row) : undefined;
-    },
-    async list(page) {
-      const result = await connection.query<{ data: Record<string, unknown> }>(
-        "SELECT data FROM escalator_metric_monitor WHERE workspace_id=$1 AND ($2::text IS NULL OR id>$2) ORDER BY id LIMIT $3",
-        [scope, page.after ?? null, page.limit + 1],
-      );
-      const rows = result.rows.map((row) =>
-        metricMonitorSchema.parse({ ...row.data, workspaceId: scope }),
-      );
-      return {
-        items: rows.slice(0, page.limit),
-        next: rows.length > page.limit ? rows[page.limit - 1].id : null,
-      };
-    },
+    get: (id, lock = false) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_metric_monitor",
+        "id",
+        id,
+        metricMonitorSchema.parse,
+        lock,
+      ),
+    list: (page) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_metric_monitor",
+        page,
+        metricMonitorSchema.parse,
+      ),
     async put(value, expected) {
+      const data = encodeJsonb(value);
       const result =
         expected === null
           ? await connection.query(
@@ -72,7 +87,7 @@ export function postgresMetricsStore(
                 value.environmentId,
                 value.query.connection.authSecretId,
                 value.version,
-                encode(value),
+                data,
               ],
             )
           : await connection.query(
@@ -82,14 +97,14 @@ export function postgresMetricsStore(
                 value.id,
                 value.version,
                 value.query.connection.authSecretId,
-                encode(value),
+                data,
                 expected,
               ],
             );
       if (result.rowCount !== 1) return false;
       await connection.query(
         "INSERT INTO escalator_metric_version(workspace_id,monitor_id,version,data) VALUES($1,$2,$3::bigint,$4::jsonb)",
-        [scope, value.id, value.version, encode(value)],
+        [scope, value.id, value.version, data],
       );
       return true;
     },
@@ -105,17 +120,16 @@ export function postgresMetricsStore(
           })
         : undefined;
     },
-    async hasSecret(id) {
-      const result = await connection.query(
-        "SELECT id FROM escalator_secret WHERE workspace_id=$1 AND id=$2 AND purpose='provider' AND disabled_at IS NULL FOR SHARE",
-        [scope, id],
-      );
-      return result.rows.length === 1;
-    },
-    async schedule(id) {
-      const row = await read("schedule", id);
-      return row ? metricScheduleSchema.parse(row) : undefined;
-    },
+    hasSecret: (id) => hasProviderSecret(connection, scope, id),
+    schedule: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_metric_schedule",
+        "monitor_id",
+        id,
+        metricScheduleSchema.parse,
+      ),
     async putSchedule(value) {
       await connection.query(
         "INSERT INTO escalator_metric_schedule(workspace_id,monitor_id,monitor_version,job_id,due_at,last_observation_id,data) VALUES($1,$2,$3::bigint,$4,$5::timestamptz,$6,$7::jsonb) ON CONFLICT(workspace_id,monitor_id) DO UPDATE SET monitor_version=EXCLUDED.monitor_version,job_id=EXCLUDED.job_id,due_at=EXCLUDED.due_at,last_observation_id=EXCLUDED.last_observation_id,data=EXCLUDED.data",
@@ -126,26 +140,30 @@ export function postgresMetricsStore(
           value.jobId,
           value.dueAt,
           value.lastObservationId,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },
-    async observation(id) {
-      const row = await read("observation", id);
-      return row ? metricObservationSchema.parse(row) : undefined;
-    },
+    observation: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_metric_observation",
+        "id",
+        id,
+        metricObservationSchema.parse,
+      ),
     async history(id, page) {
       const result = await connection.query<{ data: Record<string, unknown> }>(
         "SELECT data FROM escalator_metric_observation WHERE workspace_id=$1 AND monitor_id=$2 AND ($3::text IS NULL OR (received_at,id)<(SELECT received_at,id FROM escalator_metric_observation WHERE workspace_id=$1 AND monitor_id=$2 AND id=$3)) ORDER BY received_at DESC,id DESC LIMIT $4",
         [scope, id, page.after ?? null, page.limit + 1],
       );
-      const rows = result.rows.map((row) =>
-        metricObservationSchema.parse({ ...row.data, workspaceId: scope }),
+      return pageOf(
+        result.rows.map((row) =>
+          metricObservationSchema.parse({ ...row.data, workspaceId: scope }),
+        ),
+        page.limit,
       );
-      return {
-        items: rows.slice(0, page.limit),
-        next: rows.length > page.limit ? rows[page.limit - 1].id : null,
-      };
     },
     async window(query) {
       const result = await connection.query<{ data: Record<string, unknown> }>(
@@ -174,7 +192,7 @@ export function postgresMetricsStore(
           value.monitorVersion,
           value.observedAt,
           value.receivedAt,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },

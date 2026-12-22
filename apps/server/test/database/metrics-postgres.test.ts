@@ -12,7 +12,7 @@ import {
   metricJobId,
 } from "@bitsentry-escalator/features/application";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const options = testDatabaseConfigured()
   ? {}
@@ -97,6 +97,51 @@ test(
         await connection.query("ROLLBACK");
         connection.release();
       }
+    } finally {
+      await fixture.dispose();
+    }
+  },
+);
+
+test(
+  "metric capacitySummary computes exact numeric units, excludes candidate, and fails on corrupt rows",
+  options,
+  async () => {
+    const fixture = await create();
+    try {
+      const repository = new PostgresMetricsRepository(fixture.app);
+      const scope = workspaceIdSchema.parse("metric_cap");
+      await repository.transaction(scope, async (tx) => {
+        const monitor = await seedMetricFixture(tx);
+        const included = await tx.metrics.capacitySummary("other");
+        assert.deepEqual(included, {
+          count: 1,
+          active: 1,
+          units: Math.ceil(10000 / monitor.stepSeconds),
+        });
+        const excluded = await tx.metrics.capacitySummary(monitor.id);
+        assert.deepEqual(excluded, { count: 0, active: 0, units: 0 });
+      });
+      const conn = await fixture.app.connect();
+      try {
+        await conn.query("BEGIN");
+        await conn.query("SELECT set_config('app.workspace_id',$1,true)", [
+          scope,
+        ]);
+        await conn.query(
+          "UPDATE escalator_metric_monitor SET version = version + 1, data = jsonb_set(jsonb_set(data, '{version}', to_jsonb(version + 1)), '{stepSeconds}', '0'::jsonb) WHERE workspace_id=$1",
+          [scope],
+        );
+        await conn.query("COMMIT");
+      } finally {
+        conn.release();
+      }
+      await assert.rejects(
+        repository.transaction(scope, (tx) =>
+          tx.metrics.capacitySummary("other"),
+        ),
+        /Invalid metric capacity row/,
+      );
     } finally {
       await fixture.dispose();
     }

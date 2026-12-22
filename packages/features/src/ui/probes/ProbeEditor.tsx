@@ -1,6 +1,6 @@
 import { MonitoringCredentialForm } from "../monitoring/MonitoringCredentialForm.js";
 import { MonitoringSecretPicker } from "../monitoring/MonitoringSecretPicker.js";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   type Probe,
   type Service,
@@ -9,6 +9,10 @@ import {
 import type { ProbesClient } from "../probes-client.js";
 import { readProbeForm } from "./form.js";
 import { styles } from "../incidents/styles.js";
+import {
+  ServiceEnvironmentFields,
+  useSubmitState,
+} from "../shared/editor-helpers.js";
 export function ProbeEditor({
   client,
   initial,
@@ -30,19 +34,15 @@ export function ProbeEditor({
   const [credentialRevision, setCredentialRevision] = useState(0);
   const [method, setMethod] = useState(initial?.config.method ?? "GET");
   const [critical, setCritical] = useState(initial?.critical ?? false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<"invalid" | "saveError">();
-  const busy = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const {
+    pending: saving,
+    error,
+    setError,
+    run,
+  } = useSubmitState<"invalid" | "saveError" | undefined>(undefined);
   async function write(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage || busy.current) return;
+    if (!canManage) return;
     const values = new FormData(event.currentTarget);
     let input;
     try {
@@ -51,39 +51,22 @@ export function ProbeEditor({
       setError("invalid");
       return;
     }
-    busy.current = true;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const value =
+    await run(
+      () =>
         input.kind === "update"
-          ? await client.update(input.input)
-          : await client.create(input.input);
-      if (alive.current) onSaved(value);
-    } catch {
-      if (alive.current) setError("saveError");
-    } finally {
-      busy.current = false;
-      if (alive.current) setSaving(false);
-    }
+          ? client.update(input.input)
+          : client.create(input.input),
+      onSaved,
+      "saveError",
+    );
   }
   async function disable() {
-    if (!initial || !canManage || busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const value = await client.disable({
-        id: initial.id,
-        expectedVersion: initial.version,
-      });
-      if (alive.current) onSaved(value);
-    } catch {
-      if (alive.current) setError("saveError");
-    } finally {
-      busy.current = false;
-      if (alive.current) setSaving(false);
-    }
+    if (!initial || !canManage) return;
+    await run(
+      () => client.disable({ id: initial.id, expectedVersion: initial.version }),
+      onSaved,
+      "saveError",
+    );
   }
   return (
     <article style={styles.card}>
@@ -109,42 +92,11 @@ export function ProbeEditor({
             />
           </label>
           {!initial && (
-            <>
-              <label style={styles.label}>
-                {t("probes.service")}
-                <select
-                  style={styles.input}
-                  name="service"
-                  required
-                  defaultValue=""
-                >
-                  <option value="">{t("probes.choose")}</option>
-                  {services
-                    .filter((value) => value.enabled)
-                    .map((value) => (
-                      <option key={value.id} value={value.id}>
-                        {value.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label style={styles.label}>
-                {t("probes.environment")}
-                <select
-                  style={styles.input}
-                  name="environment"
-                  required
-                  defaultValue=""
-                >
-                  <option value="">{t("probes.choose")}</option>
-                  {environments.map((value) => (
-                    <option key={value.id} value={value.id}>
-                      {value.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
+            <ServiceEnvironmentFields
+              services={services}
+              environments={environments}
+              t={t}
+            />
           )}
           <label>
             <input

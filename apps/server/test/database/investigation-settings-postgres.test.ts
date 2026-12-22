@@ -12,9 +12,9 @@ import {
 } from "@bitsentry-escalator/features/contracts";
 import { InvestigationSettingsUseCases } from "@bitsentry-escalator/features/application";
 import { seedSignalFixture } from "@escalator-test/signals";
-import { PostgresSignalRepository } from "../../src/platform/database/signals.repository.js";
+import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
 import { PostgresInvestigationSourceCatalog } from "../../src/platform/database/investigation-source-catalog.repository.js";
-import { PostgresInvestigationSettingsRepository } from "../../src/platform/database/investigation-settings.repository.js";
+import { PostgresInvestigationSettingsRepository } from "../../src/platform/database/repositories.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const skip = !testDatabaseConfigured();

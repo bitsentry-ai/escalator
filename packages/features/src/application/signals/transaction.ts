@@ -8,8 +8,12 @@ import type { SignalSource } from "../../contracts/index.js";
 import {
   PersistenceError,
   type FoundationTransaction,
-  type PageRequest,
 } from "../ports/persistence.js";
+import {
+  assertOpaquePage,
+  assertScoped,
+  required,
+} from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalRecordStore, SignalTransaction } from "./ports.js";
 
@@ -20,30 +24,14 @@ export class SignalError extends Error {
     super(code);
   }
 }
-function required<T>(value: T | undefined): T {
-  if (value === undefined) throw new PersistenceError("not_found");
-  return value;
-}
-function page(input: PageRequest): void {
-  if (
-    !Number.isInteger(input.limit) ||
-    input.limit < 1 ||
-    input.limit > 100 ||
-    (input.after !== undefined &&
-      !opaqueIdSchema.safeParse(input.after).success)
-  )
-    throw new PersistenceError("invalid_page");
-}
 /** Shared validation and poisoned-transaction handling for every host. */
 export function signalTransaction(
   base: FoundationTransaction,
   store: SignalRecordStore,
   guard: TransactionGuard,
 ): SignalTransaction {
-  const scoped = (value: { workspaceId: string }) => {
-    if (value.workspaceId !== base.workspaceId)
-      throw new PersistenceError("scope_violation");
-  };
+  const scoped = (value: { workspaceId: string }) =>
+    assertScoped(base.workspaceId, value);
   const atNow = (at: string) => {
     if (Date.parse(at) !== Date.parse(base.now))
       throw new SignalError("invalid_timestamp");
@@ -78,7 +66,7 @@ export function signalTransaction(
         }),
       list: (input) =>
         guard.operation(() => {
-          page(input);
+          assertOpaquePage(input);
           return store.listSources(input);
         }),
       insert: (input) =>
@@ -120,7 +108,7 @@ export function signalTransaction(
       list: (sourceId, query) =>
         guard.operation(async () => {
           opaqueIdSchema.parse(sourceId);
-          page(query);
+          assertOpaquePage(query);
           required(await store.getSource(sourceId));
           const result = await store.listTokens(sourceId, query);
           for (const token of result.items) {

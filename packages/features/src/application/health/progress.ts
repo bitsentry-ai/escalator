@@ -1,4 +1,5 @@
-/** Updated only after a real claim/settlement returns, never by a timer tick. */
+/** Updated only after a real claim/settlement or a successful due peek returns, never by a timer tick.
+ * A peek proves the queue is readable, not that a claim could commit. */
 export class SchedulerProgress {
   private active = false;
   private readonly settled: (number | null)[];

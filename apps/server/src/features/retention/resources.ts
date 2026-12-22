@@ -1,9 +1,8 @@
-import type { OnApplicationShutdown } from "@nestjs/common";
 import { Pool } from "pg";
 import { MaintenanceAdmission } from "@bitsentry-escalator/features/application";
 import { PostgresRetentionMaintenanceRepository } from "../../platform/database/retention-maintenance.repository.js";
 /** One extra connection, separate from the paging/API pool; application shutdown follows runner stop. */
-export class StandaloneRetentionResources implements OnApplicationShutdown {
+export class StandaloneRetentionResources {
   readonly admission = new MaintenanceAdmission();
   readonly pool: Pool;
   readonly repository: PostgresRetentionMaintenanceRepository;

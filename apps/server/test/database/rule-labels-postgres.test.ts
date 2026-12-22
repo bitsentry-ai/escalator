@@ -8,12 +8,12 @@ import {
   seedRuleLabelStream,
   seedReviewedRuleLabel,
 } from "@escalator-test/rule-label-seed";
-import { PostgresRuleLabelRepository } from "../../src/platform/database/rule-labels.repository.js";
+import { PostgresRuleLabelRepository } from "../../src/platform/database/repositories.js";
 import { PostgresFoundationRepository } from "../../src/platform/database/foundation.repository.js";
-import { PostgresSignalRepository } from "../../src/platform/database/signals.repository.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
-import { PostgresPagingRepository } from "../../src/platform/database/paging.repository.js";
+import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
+import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 

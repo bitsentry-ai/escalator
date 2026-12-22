@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
 import type { Heartbeat, Service, Environment } from "../../contracts/index.js";
 import type { HeartbeatsClient } from "../heartbeats-client.js";
 import { styles } from "../incidents/styles.js";
 import { readHeartbeatForm } from "./form.js";
+import {
+  ServiceEnvironmentFields,
+  useSubmitState,
+} from "../shared/editor-helpers.js";
 export function HeartbeatEditor({
   client,
   initial,
@@ -20,54 +24,29 @@ export function HeartbeatEditor({
   onSaved: (value: Heartbeat) => void;
   t: (key: string) => string;
 }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const busy = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const { pending, error, run } = useSubmitState(false);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage || busy.current) return;
+    if (!canManage) return;
     const data = new FormData(event.currentTarget);
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      const command = readHeartbeatForm(data, initial);
-      const result =
-        command.kind === "create"
-          ? await client.create(command.input)
-          : await client.update(command.input);
-      if (alive.current) onSaved(result);
-    } catch {
-      if (alive.current) setError(true);
-    } finally {
-      busy.current = false;
-      if (alive.current) setPending(false);
-    }
+    await run(
+      () => {
+        const command = readHeartbeatForm(data, initial);
+        return command.kind === "create"
+          ? client.create(command.input)
+          : client.update(command.input);
+      },
+      onSaved,
+      true,
+    );
   }
   async function disable() {
-    if (!canManage || !initial || busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      const result = await client.disable({
-        id: initial.id,
-        expectedVersion: initial.version,
-      });
-      if (alive.current) onSaved(result);
-    } catch {
-      if (alive.current) setError(true);
-    } finally {
-      busy.current = false;
-      if (alive.current) setPending(false);
-    }
+    if (!canManage || !initial) return;
+    await run(
+      () => client.disable({ id: initial.id, expectedVersion: initial.version }),
+      onSaved,
+      true,
+    );
   }
   return (
     <article style={styles.card}>
@@ -86,42 +65,11 @@ export function HeartbeatEditor({
             />
           </label>
           {!initial && (
-            <>
-              <label style={styles.label}>
-                {t("probes.service")}
-                <select
-                  style={styles.input}
-                  name="service"
-                  required
-                  defaultValue=""
-                >
-                  <option value="">{t("probes.choose")}</option>
-                  {services
-                    .filter((service) => service.enabled)
-                    .map((service) => (
-                      <option key={service.id} value={service.id}>
-                        {service.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label style={styles.label}>
-                {t("probes.environment")}
-                <select
-                  style={styles.input}
-                  name="environment"
-                  required
-                  defaultValue=""
-                >
-                  <option value="">{t("probes.choose")}</option>
-                  {environments.map((environment) => (
-                    <option key={environment.id} value={environment.id}>
-                      {environment.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
+            <ServiceEnvironmentFields
+              services={services}
+              environments={environments}
+              t={t}
+            />
           )}
           <label>
             <input

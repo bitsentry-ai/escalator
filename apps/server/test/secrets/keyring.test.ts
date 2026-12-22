@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import {
-  SecretKeysModule,
+  SecretKeyRing,
   loadSecretKeys,
-} from "../../src/platform/secrets/secrets.module.js";
-import { AppModule } from "../../src/app.module.js";
+} from "../../src/platform/secrets/keyring.js";
+import { createApp } from "../../src/main.js";
 const identity = { workspaceId: "org_a", id: "secret_a" };
 const oldKey = Buffer.alloc(32, 11).toString("base64");
 const newKey = Buffer.alloc(32, 22).toString("base64");
@@ -96,8 +95,18 @@ test("startup rejects a missing key or malformed mounted key without exposing it
   }
 });
 
-test("the host registers its key provider and rejects unconfigured startup", () => {
-  const imports = Reflect.getMetadata("imports", AppModule) as unknown[];
-  assert.ok(imports.includes(SecretKeysModule));
+test("the host loads keys during startup and rejects unconfigured startup", async () => {
   assert.throws(() => loadSecretKeys({}), /ESCALATOR_SECRET_KEY_FILE/);
+  const previousUrl = process.env.ESCALATOR_PUBLIC_URL;
+  const previousKeyFile = process.env.ESCALATOR_SECRET_KEY_FILE;
+  process.env.ESCALATOR_PUBLIC_URL = "https://escalator.example";
+  delete process.env.ESCALATOR_SECRET_KEY_FILE;
+  try {
+    await assert.rejects(() => createApp(), /ESCALATOR_SECRET_KEY_FILE/);
+  } finally {
+    if (previousUrl === undefined) delete process.env.ESCALATOR_PUBLIC_URL;
+    else process.env.ESCALATOR_PUBLIC_URL = previousUrl;
+    if (previousKeyFile !== undefined)
+      process.env.ESCALATOR_SECRET_KEY_FILE = previousKeyFile;
+  }
 });

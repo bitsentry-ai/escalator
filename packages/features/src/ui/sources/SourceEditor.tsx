@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   needsManualProviderRecovery,
   usesProviderSignature,
@@ -11,6 +11,10 @@ import { MonitoringSecretPicker } from "../monitoring/MonitoringSecretPicker.js"
 import { MonitoringCredentialForm } from "../monitoring/MonitoringCredentialForm.js";
 import { styles } from "../incidents/styles.js";
 import { readSourceForm, readProviderForm } from "./form.js";
+import {
+  ServiceEnvironmentFields,
+  useSubmitState,
+} from "../shared/editor-helpers.js";
 export function SourceEditor({
   client,
   initial,
@@ -31,16 +35,7 @@ export function SourceEditor({
   const [mode, setMode] = useState("generic");
   const [secret, setSecret] = useState(initial?.authSecretId ?? "");
   const [revision, setRevision] = useState(0);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const busy = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const { pending, error, run } = useSubmitState(false);
   const managed =
     initial && ["probe", "heartbeat", "metrics"].includes(initial.kind);
   const signed = initial?.intake
@@ -51,30 +46,20 @@ export function SourceEditor({
     : mode === "sentry-hmac" || mode === "glitchtip";
   async function save(event: FormEvent<HTMLFormElement>, provider = false) {
     event.preventDefault();
-    if (!canManage || managed || busy.current) return;
+    if (!canManage || managed) return;
     const form = new FormData(event.currentTarget);
-    busy.current = true;
-    setPending(true);
-    setError(false);
-    try {
-      let result: SignalSource;
-      if (provider && initial)
-        result = await client.updateProvider(readProviderForm(form, initial));
-      else {
+    await run(
+      () => {
+        if (provider && initial)
+          return client.updateProvider(readProviderForm(form, initial));
         const command = readSourceForm(form, initial);
-        if (command.kind === "update")
-          result = await client.update(command.input);
-        else if (command.kind === "generic")
-          result = await client.create(command.input);
-        else result = await client.createProvider(command.input);
-      }
-      if (alive.current) onSaved(result);
-    } catch {
-      if (alive.current) setError(true);
-    } finally {
-      busy.current = false;
-      if (alive.current) setPending(false);
-    }
+        if (command.kind === "update") return client.update(command.input);
+        if (command.kind === "generic") return client.create(command.input);
+        return client.createProvider(command.input);
+      },
+      onSaved,
+      true,
+    );
   }
   if (managed) return <p>{t("sources.managed")}</p>;
   const credential = canManage ? (
@@ -115,40 +100,11 @@ export function SourceEditor({
           </label>
           {!initial && (
             <>
-              <label style={styles.label}>
-                {t("probes.service")}
-                <select
-                  style={styles.input}
-                  name="service"
-                  required
-                  defaultValue=""
-                >
-                  <option value="">{t("probes.choose")}</option>
-                  {services
-                    .filter((service) => service.enabled)
-                    .map((service) => (
-                      <option key={service.id} value={service.id}>
-                        {service.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label style={styles.label}>
-                {t("probes.environment")}
-                <select
-                  style={styles.input}
-                  name="environment"
-                  required
-                  defaultValue=""
-                >
-                  <option value="">{t("probes.choose")}</option>
-                  {environments.map((environment) => (
-                    <option key={environment.id} value={environment.id}>
-                      {environment.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ServiceEnvironmentFields
+                services={services}
+                environments={environments}
+                t={t}
+              />
               <label style={styles.label}>
                 {t("sources.mode")}
                 <select

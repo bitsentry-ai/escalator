@@ -10,7 +10,7 @@ import type { SignalTransaction } from "../signals/ports.js";
 export interface HeartbeatTransaction extends SignalTransaction {
   heartbeats: {
     get(id: string): Promise<Heartbeat | undefined>;
-    /** Source first, then heartbeat; every deadline/ping/edit takes this lock. */
+    /** Locks the heartbeat and requires its source; a caller locks the source first. Every deadline/ping/edit takes this lock. */
     lock(id: string): Promise<Heartbeat | undefined>;
     list(page: PageRequest): Promise<Page<Heartbeat>>;
     put(value: Heartbeat, expectedVersion: number | null): Promise<boolean>;

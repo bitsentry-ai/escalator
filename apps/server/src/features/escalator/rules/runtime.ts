@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import type {
-  OnApplicationBootstrap,
-  OnApplicationShutdown,
-} from "@nestjs/common";
 import {
   workspaceIdSchema,
   type WorkspaceId,
@@ -13,7 +9,7 @@ import {
   RuleProposalGeneration,
 } from "@bitsentry-escalator/features/application";
 import { BoundedModelHttp } from "@bitsentry-escalator/features/investigation";
-import { PostgresRuleProposalRepository } from "../../../platform/database/rule-proposal.repository.js";
+import { PostgresRuleProposalRepository } from "../../../platform/database/repositories.js";
 import { PostgresRuleProposalClaims } from "../../../platform/database/rule-proposal-claims.js";
 import { PostgresRuleProposalModelAccess } from "../../../platform/database/rule-proposal-model-access.js";
 import type { SecretKeyRing } from "../../../platform/secrets/keyring.js";
@@ -21,9 +17,7 @@ import type { StandaloneInvestigationDeployment } from "../investigation/deploym
 import { standaloneRuleProposalExecution } from "./execution.js";
 /** A private pool and one model slot preserve paging and investigation capacity.
  * The existing AI deployment's enablement and egress rules also govern proposals. */
-export class StandaloneRuleProposalRuntime
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
+export class StandaloneRuleProposalRuntime {
   private readonly pool: Pool | undefined;
   private readonly consumer: RuleProposalConsumer | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;

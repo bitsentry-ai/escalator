@@ -1,3 +1,4 @@
+import { beginScoped } from "./scoped.js";
 import type { Pool, PoolClient } from "pg";
 import {
   workspaceIdSchema,
@@ -12,6 +13,7 @@ export async function investigationTransaction<T>(
   scope: WorkspaceId,
   work: (db: PoolClient) => Promise<T>,
   timeoutMs = 10000,
+  compatibility: "share" | "none" = "none",
 ): Promise<T> {
   workspaceIdSchema.parse(scope);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 10 || timeoutMs > 10000)
@@ -44,10 +46,10 @@ export async function investigationTransaction<T>(
       throw new Error("Investigation connection arrived after deadline");
     }
     try {
-      await db.query("BEGIN");
-      await db.query("SET LOCAL statement_timeout = '5s'");
-      await db.query("SET LOCAL lock_timeout = '1s'");
-      await db.query("SELECT set_config('app.workspace_id',$1,true)", [scope]);
+      await beginScoped(db, scope, {
+        statementTimeout: "5s",
+        compatibility,
+      });
       const value = await work(db);
       if (finished) throw new Error("Investigation transaction timed out");
       await db.query("COMMIT");

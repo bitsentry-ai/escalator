@@ -21,7 +21,11 @@ export class WatchdogCoordinator {
         await enqueueWatchdog(repository, scope, snapshot);
         return "idle";
       },
-      { intervalMs: 5000, batchSize: 1, onError },
+      {
+        intervalMs: 5_000,
+        batchSize: 1,
+        onError,
+      },
     );
   }
   start() {

@@ -1,6 +1,6 @@
-import { PostgresRuleProposalRepository } from "../../platform/database/rule-proposal.repository.js";
-import { PostgresRuleReplayRepository } from "../../platform/database/rule-replay.repository.js";
-import { PostgresRuleLiveRepository } from "../../platform/database/rule-live.repository.js";
+import { PostgresRuleProposalRepository } from "../../platform/database/repositories.js";
+import { PostgresRuleReplayRepository } from "../../platform/database/repositories.js";
+import { PostgresRuleLiveRepository } from "../../platform/database/repositories.js";
 import { postgresRulePolicyStore } from "../../platform/database/postgres-rule-policy.store.js";
 import {
   withRuleEvaluationHandlers,
@@ -21,10 +21,10 @@ import {
   deploymentWatchLane,
   deploymentWatchCadenceLane,
 } from "@bitsentry-escalator/features/application";
-import { PostgresDeploymentWatchRuntimeRepository } from "../../platform/database/deployment-watch-runtime.repository.js";
-import { PostgresMetricsRepository } from "../../platform/database/metrics.repository.js";
-import { PostgresHeartbeatRepository } from "../../platform/database/heartbeats.repository.js";
-import { PostgresProbeRepository } from "../../platform/database/probes.repository.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../platform/database/repositories.js";
+import { PostgresMetricsRepository } from "../../platform/database/repositories.js";
+import { PostgresHeartbeatRepository } from "../../platform/database/repositories.js";
+import { PostgresProbeRepository } from "../../platform/database/repositories.js";
 import type { Pool } from "pg";
 import type {
   FaultLoop,
@@ -58,7 +58,7 @@ import {
   createPagingChannels,
   PublicHttpsChannelTransport,
 } from "@bitsentry-escalator/features/channels";
-import { PostgresDetectionRepository } from "../../platform/database/detection.repository.js";
+import { PostgresDetectionRepository } from "../../platform/database/repositories.js";
 import { PostgresJobsRuntime } from "../../platform/jobs/postgres-jobs.runtime.js";
 import { EncryptedSecretStore } from "../../platform/secrets/encrypted-secret.store.js";
 import { PostgresSecretReader } from "../../platform/secrets/postgres-secret.reader.js";

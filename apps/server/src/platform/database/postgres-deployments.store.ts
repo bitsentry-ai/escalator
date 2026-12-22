@@ -6,91 +6,54 @@ import {
   deploymentReceiptSchema,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
-import type {
-  DeploymentRecordStore,
-  PageRequest,
-} from "@bitsentry-escalator/features/application";
+import type { DeploymentRecordStore } from "@bitsentry-escalator/features/application";
 import { postgresConfigurationStore } from "./postgres-configuration.store.js";
+import {
+  clockIso,
+  encodeJsonb,
+  listJsonbKeyset,
+  pageOf,
+  readJsonb,
+} from "./pg-jsonb.js";
 
-const encode = (value: { workspaceId: string }) =>
-  JSON.stringify(
-    Object.fromEntries(
-      Object.entries(value).filter(([key]) => key !== "workspaceId"),
-    ),
-  );
 type FlatRow = { data: Record<string, unknown> };
 type EntryRow = FlatRow & {
   target_id: string;
   policy: Record<string, unknown>;
 };
-function page<T>(rows: T[], limit: number, id: (value: T) => string) {
-  return {
-    items: rows.slice(0, limit),
-    next: rows.length > limit ? id(rows[limit - 1]) : null,
-  };
-}
-/** Static identifiers, bound values, and the surrounding foundation transaction only. */
+
 export function postgresDeploymentStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): DeploymentRecordStore {
   const configuration = postgresConfigurationStore(connection, scope);
-  const target = (data: Record<string, unknown>) =>
-    deploymentTargetSchema.parse({ ...data, workspaceId: scope });
-  const grant = (data: Record<string, unknown>) =>
-    deploymentTokenSchema.parse({ ...data, workspaceId: scope });
   const entry = (row: EntryRow) =>
     deploymentEntrySchema.parse({
       targetId: row.target_id,
       deployment: { ...row.data, workspaceId: scope },
       policy: { ...row.policy, workspaceId: scope },
     });
-  async function readFlat(
-    kind: "target" | "grant",
-    field: "id" | "token_hash",
-    value: string,
-  ) {
-    const result = await connection.query<FlatRow>(
-      `SELECT data FROM escalator_deploy_${kind} WHERE workspace_id=$1 AND ${field}=$2 FOR UPDATE`,
-      [scope, value],
-    );
-    return result.rows[0]?.data;
-  }
-  async function listFlat(
-    kind: "target" | "grant",
-    query: PageRequest,
-    targetId?: string,
-  ) {
-    const result = await connection.query<FlatRow>(
-      `SELECT data FROM escalator_deploy_${kind} WHERE workspace_id=$1 AND ($2::text IS NULL OR id>$2)${kind === "grant" ? " AND target_id=$4" : ""} ORDER BY id LIMIT $3`,
-      [
-        scope,
-        query.after ?? null,
-        query.limit + 1,
-        ...(kind === "grant" ? [targetId] : []),
-      ],
-    );
-    return result.rows.map((row) => row.data);
-  }
   return {
-    async currentTime() {
-      const result = await connection.query<{ now: Date }>(
-        "SELECT clock_timestamp() AS now",
-      );
-      return result.rows[0].now.toISOString();
-    },
+    currentTime: () => clockIso(connection),
     getPolicy: (id) => configuration.get("policies", id, true),
-    async getTarget(id) {
-      const data = await readFlat("target", "id", id);
-      return data ? target(data) : undefined;
-    },
-    async listTargets(query) {
-      return page(
-        (await listFlat("target", query)).map(target),
-        query.limit,
-        (value) => value.id,
-      );
-    },
+    getTarget: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_deploy_target",
+        "id",
+        id,
+        deploymentTargetSchema.parse,
+        true,
+      ),
+    listTargets: (query) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_deploy_target",
+        query,
+        deploymentTargetSchema.parse,
+      ),
     async insertTarget(value) {
       await connection.query(
         "INSERT INTO escalator_deploy_target(workspace_id,id,service_id,environment_id,policy_id,revision,data) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)",
@@ -101,7 +64,7 @@ export function postgresDeploymentStore(
           value.environmentId,
           value.policyId,
           value.revision,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },
@@ -113,27 +76,41 @@ export function postgresDeploymentStore(
           value.id,
           value.policyId,
           value.revision,
-          encode(value),
+          encodeJsonb(value),
           expected,
         ],
       );
       return result.rowCount === 1;
     },
-    async getTokenByHash(hash) {
-      const data = await readFlat("grant", "token_hash", hash);
-      return data ? grant(data) : undefined;
-    },
-    async getToken(id) {
-      const data = await readFlat("grant", "id", id);
-      return data ? grant(data) : undefined;
-    },
-    async listTokens(targetId, query) {
-      return page(
-        (await listFlat("grant", query, targetId)).map(grant),
-        query.limit,
-        (value) => value.id,
-      );
-    },
+    getTokenByHash: (hash) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_deploy_grant",
+        "token_hash",
+        hash,
+        deploymentTokenSchema.parse,
+        true,
+      ),
+    getToken: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_deploy_grant",
+        "id",
+        id,
+        deploymentTokenSchema.parse,
+        true,
+      ),
+    listTokens: (targetId, query) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_deploy_grant",
+        query,
+        deploymentTokenSchema.parse,
+        { column: "target_id", value: targetId },
+      ),
     async insertToken(value) {
       await connection.query(
         "INSERT INTO escalator_deploy_grant(workspace_id,id,target_id,token_hash,mapped_deployer_id,data) VALUES($1,$2,$3,$4,$5,$6::jsonb)",
@@ -143,7 +120,7 @@ export function postgresDeploymentStore(
           value.targetId,
           value.tokenHash,
           value.mappedDeployerId,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },
@@ -173,7 +150,7 @@ export function postgresDeploymentStore(
         "SELECT target_id,data,policy FROM escalator_deployment WHERE workspace_id=$1 AND target_id=$2 AND ($3::text IS NULL OR id>$3) ORDER BY id LIMIT $4",
         [scope, targetId, query.after ?? null, query.limit + 1],
       );
-      return page(
+      return pageOf(
         result.rows.map(entry),
         query.limit,
         (value) => value.deployment.id,
@@ -198,8 +175,8 @@ export function postgresDeploymentStore(
           d.status,
           d.startedAt,
           d.timeoutAt,
-          encode(d),
-          encode(value.policy),
+          encodeJsonb(d),
+          encodeJsonb(value.policy),
         ],
       );
     },
@@ -212,7 +189,7 @@ export function postgresDeploymentStore(
           value.id,
           value.revision,
           value.status,
-          encode(value),
+          encodeJsonb(value),
           expected,
         ],
       );
@@ -240,7 +217,7 @@ export function postgresDeploymentStore(
           value.tokenId,
           value.result.state === "rejected" ? null : value.result.deploymentId,
           value.requestHash,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },

@@ -1,3 +1,54 @@
+type Outcome = "idle" | "completed" | "retry" | "wait" | "failed" | "stale";
+async function drainBatch(
+  active: () => boolean,
+  runOne: () => Promise<Outcome>,
+  batchSize: number,
+  onError: (error: unknown) => void,
+): Promise<void> {
+  try {
+    for (let count = 0; active() && count < batchSize; count++) {
+      if ((await runOne()) === "idle") break;
+    }
+  } catch (error) {
+    // The next poll may recover a database outage. Never log payloads or secrets.
+    try {
+      onError(error);
+    } catch {
+      /* Observability must not stop retries. */
+    }
+  }
+}
+/** Drains one worker's queue when woken; never runs two batches at once. */
+export class WorkDrain {
+  private active = false;
+  private pending: Promise<void> | undefined;
+  constructor(
+    private readonly runOne: () => Promise<Outcome>,
+    private readonly batchSize: number,
+    private readonly onError: (error: unknown) => void,
+  ) {}
+  get busy(): boolean {
+    return this.pending !== undefined;
+  }
+  start(): void {
+    this.active = true;
+  }
+  wake(): void {
+    if (!this.active || this.pending) return;
+    this.pending = drainBatch(
+      () => this.active,
+      this.runOne,
+      this.batchSize,
+      this.onError,
+    ).finally(() => {
+      this.pending = undefined;
+    });
+  }
+  stop(): Promise<void> {
+    this.active = false;
+    return this.pending ?? Promise.resolve();
+  }
+}
 export interface PollerOptions {
   intervalMs: number;
   batchSize: number;
@@ -11,9 +62,7 @@ export class WorkPoller {
   private pending: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
   constructor(
-    private readonly runOne: () => Promise<
-      "idle" | "completed" | "retry" | "wait" | "failed" | "stale"
-    >,
+    private readonly runOne: () => Promise<Outcome>,
     private readonly options: PollerOptions,
   ) {
     if (
@@ -44,23 +93,13 @@ export class WorkPoller {
         });
     }, delay);
   }
-  private async drain(): Promise<void> {
-    try {
-      for (
-        let count = 0;
-        this.active && count < this.options.batchSize;
-        count++
-      ) {
-        if ((await this.runOne()) === "idle") break;
-      }
-    } catch (error) {
-      // The next poll may recover a database outage. Never log payloads or secrets.
-      try {
-        this.options.onError(error);
-      } catch {
-        /* Observability must not stop retries. */
-      }
-    }
+  private drain(): Promise<void> {
+    return drainBatch(
+      () => this.active,
+      this.runOne,
+      this.options.batchSize,
+      this.options.onError,
+    );
   }
   /** Await the bounded attempt before the host disconnects its database. */
   stop(): Promise<void> {

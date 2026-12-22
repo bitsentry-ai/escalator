@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Pool } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { PostgresDiagnosticsReader } from "../../src/platform/database/postgres-diagnostics.reader.js";
+import { batchReply } from "../support/pg-batch.js";
 
 const scope = workspaceIdSchema.parse("local-diagnostics");
 
@@ -15,7 +16,7 @@ function fixture(onConnect: () => void, onQuery: (sql: string) => void) {
       if (released.length > 0) throw new Error("Client was released");
       queries.push(sql);
       onQuery(sql);
-      return { rows: [] };
+      return batchReply(sql, () => ({ rows: [] }));
     },
     release(destroy?: boolean) {
       released.push(destroy);
@@ -55,7 +56,9 @@ test("an abort at any moment around checkout releases the client once and starts
     const later = f.queries.slice(queriesAtAbort);
     assert.equal(f.released.length, 1, `released once at ${ticks} ticks`);
     assert.deepEqual(
-      later.filter((sql) => sql === "BEGIN READ ONLY" || sql === "ROLLBACK"),
+      later.filter(
+        (sql) => sql.startsWith("BEGIN READ ONLY") || sql === "ROLLBACK",
+      ),
       [],
       `no new section or rollback after an abort at ${ticks} ticks`,
     );
@@ -79,6 +82,9 @@ test("an abort during a section destroys the client, blanks the rest and sends n
     attention: null,
   });
   assert.deepEqual(f.released, [true]);
-  assert.equal(f.queries.filter((sql) => sql === "BEGIN READ ONLY").length, 1);
+  assert.equal(
+    f.queries.filter((sql) => sql.startsWith("BEGIN READ ONLY")).length,
+    1,
+  );
   assert.ok(!f.queries.includes("ROLLBACK"));
 });

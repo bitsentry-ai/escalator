@@ -36,7 +36,10 @@ export async function scheduleMetric(
   cancelPrevious = true,
   active?: boolean,
 ) {
-  const old = await tx.metrics.schedule(monitor.id);
+  const old =
+    cancelPrevious || active === undefined
+      ? await tx.metrics.schedule(monitor.id)
+      : undefined;
   const jobId = monitor.enabled
     ? metricJobId(tx.workspaceId, monitor.id, monitor.version, dueAt)
     : null;
@@ -71,7 +74,9 @@ type Ready = {
   monitor: MetricMonitor;
   source: SignalSource;
   dueAt: string;
+  now: string;
   point: string;
+  previousActive: boolean;
   unavailable: "service_disabled" | "source_disabled" | null;
 };
 /** Network I/O occurs between two fenced transactions. The immutable receipt precedes settlement. */
@@ -139,7 +144,9 @@ export class MetricPollingJobs {
       monitor,
       source,
       dueAt: payload.dueAt,
+      now,
       point: metricPointAt(now, monitor.stepSeconds),
+      previousActive: scheduled.active,
       unavailable: unavailableReason(source.enabled, service?.enabled),
     };
   }
@@ -205,8 +212,7 @@ export class MetricPollingJobs {
         sample: sampled ? sampled.samples[0] : null,
         provenance: sampled ? sampled.provenance : null,
       });
-      const previousActive =
-        (await tx.metrics.schedule(monitor.id))?.active ?? false;
+      const previousActive = current.previousActive;
       const active =
         record.evaluation.state === "insufficient_data"
           ? previousActive
@@ -237,7 +243,7 @@ export class MetricPollingJobs {
         });
       const next = nextMetricDueAt(
         current.dueAt,
-        await tx.currentTime(),
+        current.now,
         monitor.stepSeconds,
       );
       await scheduleMetric(tx, monitor, next.dueAt, record.id, false, active);

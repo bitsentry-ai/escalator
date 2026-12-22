@@ -77,3 +77,19 @@ test("logout discards the old CSRF token and internal error bodies stay private"
   );
   assert.equal(sessions, 2);
 });
+test("the default transport calls the browser fetch as a plain function", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async function (this: unknown) {
+    if (this !== undefined && this !== globalThis)
+      throw new TypeError("Illegal invocation");
+    return response({ csrf, user: null });
+  };
+  try {
+    assert.deepEqual(await new LocalAuthClient().session(), {
+      csrf,
+      user: null,
+    });
+  } finally {
+    globalThis.fetch = original;
+  }
+});

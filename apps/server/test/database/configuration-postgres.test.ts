@@ -15,7 +15,7 @@ import {
 } from "@bitsentry-escalator/features/contracts";
 import { previewSchedule } from "@bitsentry-escalator/features/application";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresSecretWriter } from "../../src/platform/secrets/postgres-secret.writer.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";

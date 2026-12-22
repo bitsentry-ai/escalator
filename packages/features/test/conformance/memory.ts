@@ -1,11 +1,14 @@
 import {
   memoryWorkWriter,
   memoryClaim,
+  memoryDue,
   memorySettle,
   type MemoryWork,
 } from "./memory-work.js";
 import type {
   DurableWorkStore,
+  WorkDue,
+  WorkDueQuery,
   WorkLease,
   WorkResult,
 } from "../../src/application/jobs/ports.js";
@@ -100,6 +103,11 @@ export class MemoryFoundationRepository
       this.state = draft;
       return lease;
     });
+  }
+  async due(input: WorkDueQuery): Promise<WorkDue[]> {
+    return this.serialized(async () =>
+      memoryDue(this.state.work, input, this.clock.now()),
+    );
   }
   async settle(lease: WorkLease, result: WorkResult): Promise<boolean> {
     return this.serialized(async () => {
@@ -197,6 +205,16 @@ export class MemoryFoundationRepository
                     value.workspaceId === workspaceId && value.id === id,
                 ),
               );
+            },
+            async getMany(ids) {
+              check();
+              const wanted = new Set(ids);
+              const found = new Map<E["id"], E>();
+              for (const value of rows) {
+                if (value.workspaceId === workspaceId && wanted.has(value.id))
+                  found.set(value.id, structuredClone(value));
+              }
+              return found;
             },
             async list(query) {
               check();

@@ -10,7 +10,7 @@ import {
 } from "@bitsentry-escalator/features/contracts";
 import type { SecretEnvelope } from "../secrets/keyring.js";
 import type { EncryptedSecretReader } from "../secrets/encrypted-secret.store.js";
-import type { PostgresRuleProposalRepository } from "./rule-proposal.repository.js";
+import type { PostgresRuleProposalRepository } from "./repositories.js";
 /** Only this standalone adapter can return an encrypted envelope. Plaintext is
  * opened after the fenced transaction by the existing EncryptedSecretStore. */
 export class PostgresRuleProposalModelAccess {

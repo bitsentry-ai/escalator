@@ -1,18 +1,10 @@
-import { Controller, Post, Param, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { HeartbeatHttp } from "@bitsentry-escalator/features/application";
-/** Versioned machine ingress: bearer grants, never browser sessions. */
-@Controller("v1/heartbeats")
+
 export class HeartbeatIngestController {
   constructor(private readonly http: HeartbeatHttp) {}
-  @Post(":probeId")
-  async accept(
-    @Param("probeId") probeId: string,
-    @Req() req: Request,
-    @Res() res: Response,
-  ) {
+  async accept(probeId: string, req: Request, res: Response) {
     const body: unknown = req.body;
-    // Do not leave raw evidence attached to a request for later error reporting.
     delete req.body;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");

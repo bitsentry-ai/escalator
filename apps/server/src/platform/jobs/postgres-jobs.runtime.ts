@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import type { OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
 import type {
   FaultLoop,
   WorkspaceId,
@@ -19,9 +18,7 @@ import { PostgresWorkStore } from "./postgres-work.store.js";
 import { PostgresHealthReader } from "../health/postgres-health.reader.js";
 import { PostgresFoundationRepository } from "../database/foundation.repository.js";
 /** Constructed by the host with its trusted local workspace and owned pool. */
-export class PostgresJobsRuntime
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class PostgresJobsRuntime {
   private readonly scheduler: DurableWorkScheduler;
   readonly health: OperationalHealthCheck;
   private readonly watchdog?: WatchdogCoordinator;

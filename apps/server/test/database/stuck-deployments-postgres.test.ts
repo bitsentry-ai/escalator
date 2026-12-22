@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { stuckConformance } from "@escalator-test/stuck";
-import { PostgresDeploymentRuntimeRepository } from "../../src/platform/database/deployment-runtime.repository.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresDeploymentRuntimeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";

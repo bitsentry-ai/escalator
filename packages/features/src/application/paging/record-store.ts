@@ -7,6 +7,10 @@ import type {
   RecipientDelivery,
 } from "../../contracts/index.js";
 import type { Page, PageRequest } from "../ports/persistence.js";
+import type {
+  DeliveryAttemptsBatchPage,
+  DeliveryAttemptsCursor,
+} from "./persistence.js";
 
 /** Implemented inside the host's already-scoped physical transaction. */
 export interface PagingRecordMap {
@@ -32,6 +36,10 @@ export interface PagingRecordStore {
     query: PageRequest,
     parentId?: string,
   ): Promise<Page<PagingRecordMap[K]>>;
+  listAttemptsForDeliveries(
+    deliveryIds: readonly string[],
+    query: { limit: number; after?: DeliveryAttemptsCursor },
+  ): Promise<DeliveryAttemptsBatchPage>;
   insert<K extends PagingRecordKind>(
     kind: K,
     value: PagingRecordMap[K],

@@ -3,7 +3,6 @@ packages:
   - "packages/*"
 onlyBuiltDependencies:
   - argon2
-  - "@nestjs/core"
   - esbuild
 
 # Preserve SDK API compatibility with patched provider response parsing.

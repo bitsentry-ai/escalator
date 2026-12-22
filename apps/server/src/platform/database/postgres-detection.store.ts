@@ -6,49 +6,18 @@ import {
   serviceEnvironmentSchema,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
-import type {
-  DetectionRecordStore,
-  PageRequest,
-} from "@bitsentry-escalator/features/application";
-const encode = (value: { workspaceId: string }) =>
-  JSON.stringify(
-    Object.fromEntries(
-      Object.entries(value).filter(([key]) => key !== "workspaceId"),
-    ),
-  );
-/** Every primitive uses the caller's scoped transaction; no pool access or plaintext credentials. */
+import type { DetectionRecordStore } from "@bitsentry-escalator/features/application";
+import {
+  encodeJsonb,
+  listJsonbKeyset,
+  lockAdvisory,
+  readJsonb,
+} from "./pg-jsonb.js";
+
 export function postgresDetectionStore(
   connection: PoolClient,
   scope: WorkspaceId,
 ): DetectionRecordStore {
-  const schemas = {
-    binding: serviceEnvironmentSchema,
-    group: alertGroupSchema,
-    alert: alertStateSchema,
-    processed: processedSignalSchema,
-  };
-  async function read<K extends keyof typeof schemas>(kind: K, id: string) {
-    const result = await connection.query<{ data: Record<string, unknown> }>(
-      `SELECT data FROM escalator_detection_${kind} WHERE workspace_id=$1 AND id=$2`,
-      [scope, id],
-    );
-    return result.rows[0]
-      ? schemas[kind].parse({ ...result.rows[0].data, workspaceId: scope })
-      : undefined;
-  }
-  async function list(
-    kind: "binding" | "alert",
-    page: PageRequest,
-    incidentId?: string,
-  ) {
-    const result = await connection.query<{ data: Record<string, unknown> }>(
-      `SELECT data FROM escalator_detection_${kind} WHERE workspace_id=$1 AND ($2::text IS NULL OR id>$2)${kind === "alert" ? " AND incident_id=$4" : ""} ORDER BY id LIMIT $3`,
-      kind === "alert"
-        ? [scope, page.after ?? null, page.limit + 1, incidentId]
-        : [scope, page.after ?? null, page.limit + 1],
-    );
-    return result.rows.map((row) => ({ ...row.data, workspaceId: scope }));
-  }
   return {
     async binding(serviceId, environmentId, lock = false) {
       const result = await connection.query<{ data: Record<string, unknown> }>(
@@ -62,15 +31,14 @@ export function postgresDetectionStore(
           })
         : undefined;
     },
-    async bindings(page) {
-      const rows = (await list("binding", page)).map((row) =>
-        serviceEnvironmentSchema.parse(row),
-      );
-      return {
-        items: rows.slice(0, page.limit),
-        next: rows.length > page.limit ? rows[page.limit - 1].id : null,
-      };
-    },
+    bindings: (page) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_detection_binding",
+        page,
+        serviceEnvironmentSchema.parse,
+      ),
     async putBinding(value, expected) {
       const result =
         expected === null
@@ -83,7 +51,7 @@ export function postgresDetectionStore(
                 value.environmentId,
                 value.policyId,
                 value.version,
-                encode(value),
+                encodeJsonb(value),
               ],
             )
           : await connection.query(
@@ -93,20 +61,23 @@ export function postgresDetectionStore(
                 value.id,
                 value.policyId,
                 value.version,
-                encode(value),
+                encodeJsonb(value),
                 expected,
               ],
             );
       return result.rowCount === 1;
     },
     async lockGroup(key) {
-      // Row locks alone cannot serialize two transactions that both see no group.
-      await connection.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-        [JSON.stringify(["escalator-detection", scope, key])],
+      // Row locks alone cannot serialize two transactions that both see no detection group.
+      await lockAdvisory(connection, ["escalator-detection", scope, key]);
+      return readJsonb(
+        connection,
+        scope,
+        "escalator_detection_group",
+        "id",
+        key,
+        alertGroupSchema.parse,
       );
-      const row = await read("group", key);
-      return row ? alertGroupSchema.parse(row) : undefined;
     },
     async putGroup(value, expected) {
       const result =
@@ -120,7 +91,7 @@ export function postgresDetectionStore(
                 value.environmentId,
                 value.incidentId,
                 value.revision,
-                encode(value),
+                encodeJsonb(value),
               ],
             )
           : await connection.query(
@@ -130,16 +101,21 @@ export function postgresDetectionStore(
                 value.id,
                 value.incidentId,
                 value.revision,
-                encode(value),
+                encodeJsonb(value),
                 expected,
               ],
             );
       return result.rowCount === 1;
     },
-    async alert(id) {
-      const row = await read("alert", id);
-      return row ? alertStateSchema.parse(row) : undefined;
-    },
+    alert: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_detection_alert",
+        "id",
+        id,
+        alertStateSchema.parse,
+      ),
     async putAlert(value) {
       await connection.query(
         "INSERT INTO escalator_detection_alert (workspace_id,id,source_id,group_key,incident_id,last_signal_id,data) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (workspace_id,id) DO UPDATE SET group_key=EXCLUDED.group_key,incident_id=EXCLUDED.incident_id,last_signal_id=EXCLUDED.last_signal_id,data=EXCLUDED.data",
@@ -150,23 +126,28 @@ export function postgresDetectionStore(
           value.groupKey,
           value.incidentId,
           value.lastSignalId,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },
-    async forIncident(id, page) {
-      const rows = (await list("alert", page, id)).map((row) =>
-        alertStateSchema.parse(row),
-      );
-      return {
-        items: rows.slice(0, page.limit),
-        next: rows.length > page.limit ? rows[page.limit - 1].id : null,
-      };
-    },
-    async processed(id) {
-      const row = await read("processed", id);
-      return row ? processedSignalSchema.parse(row) : undefined;
-    },
+    forIncident: (id, page) =>
+      listJsonbKeyset(
+        connection,
+        scope,
+        "escalator_detection_alert",
+        page,
+        alertStateSchema.parse,
+        { column: "incident_id", value: id },
+      ),
+    processed: (id) =>
+      readJsonb(
+        connection,
+        scope,
+        "escalator_detection_processed",
+        "id",
+        id,
+        processedSignalSchema.parse,
+      ),
     async recordProcessed(value) {
       await connection.query(
         "INSERT INTO escalator_detection_processed (workspace_id,id,source_id,incident_id,recorded_at,data) VALUES ($1,$2,$3,$4,$5,$6)",
@@ -176,7 +157,7 @@ export function postgresDetectionStore(
           value.sourceId,
           value.incidentId,
           value.recordedAt,
-          encode(value),
+          encodeJsonb(value),
         ],
       );
     },

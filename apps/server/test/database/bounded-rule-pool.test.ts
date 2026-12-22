@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from "pg";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { PostgresFoundationRepository } from "../../src/platform/database/foundation.repository.js";
 import { withBoundedRulePool } from "../../src/platform/database/bounded-rule-pool.js";
+import { batchReply } from "../support/pg-batch.js";
 const scope = workspaceIdSchema.parse("rules-org");
 function fixture() {
   const statements: string[] = [],
@@ -11,16 +12,7 @@ function fixture() {
   const client = {
     query: async (sql: string) => {
       statements.push(sql);
-      if (sql.includes("FROM escalator_compatibility"))
-        return {
-          rows: [
-            {
-              schemaVersion: 1,
-              minimumContractVersion: 1,
-              maximumContractVersion: 1,
-            },
-          ],
-        };
+      if (sql.startsWith("BEGIN")) return batchReply(sql, () => ({ rows: [] }));
       return { rows: [{ now: new Date("2026-10-07T00:00:00Z") }] };
     },
     release: (destroy = false) => {

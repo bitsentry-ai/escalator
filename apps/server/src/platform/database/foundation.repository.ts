@@ -1,4 +1,4 @@
-import { checkPostgresCompatibility } from "./compatibility.js";
+import { beginScoped, rollbackOrDestroy, type ScopeOptions } from "./scoped.js";
 import { postgresWorkWriter } from "../jobs/postgres-work.writer.js";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 import {
@@ -78,9 +78,11 @@ export class PostgresFoundationRepository implements FoundationRepository {
       connection: PoolClient,
       guard: TransactionGuard,
     ) => Promise<T>,
+    options?: ScopeOptions,
   ): Promise<T> {
     workspaceIdSchema.parse(scope);
     const connection = await this.pool.connect();
+    let destroy = false;
     const guard = new TransactionGuard(normalizePostgresError);
     const query = <R extends QueryResultRow = Row>(
       sql: string,
@@ -93,14 +95,7 @@ export class PostgresFoundationRepository implements FoundationRepository {
       if (workspaceId !== scope) throw new PersistenceError("scope_violation");
     };
     try {
-      await connection.query("BEGIN");
-      await connection.query(
-        "SELECT set_config('app.workspace_id', $1, true)",
-        [scope],
-      );
-      await connection.query("SET LOCAL lock_timeout = '1s'");
-      await checkPostgresCompatibility(connection, true);
-      const time = await query("SELECT transaction_timestamp() AS now");
+      const now = await beginScoped(connection, scope, options);
       const entity = <E extends Service | Environment | Responder>(
         table: string,
         keys: readonly string[],
@@ -112,6 +107,20 @@ export class PostgresFoundationRepository implements FoundationRepository {
             [scope, id],
           );
           return result.rows[0] ? parse(dates(result.rows[0])) : undefined;
+        },
+        getMany: async (ids) => {
+          const unique = [...new Set(ids)];
+          if (!unique.length) return new Map();
+          const result = await query(
+            `SELECT ${columns(keys)} FROM ${table} WHERE workspace_id = $1 AND id = ANY($2::text[])`,
+            [scope, unique],
+          );
+          return new Map(
+            result.rows.map((row) => {
+              const parsed = parse(dates(row));
+              return [parsed.id, parsed] as const;
+            }),
+          );
         },
         list: async (page) => {
           const limit = pageLimit(page);
@@ -136,7 +145,7 @@ export class PostgresFoundationRepository implements FoundationRepository {
       const raw: FoundationTransaction = {
         work: postgresWorkWriter(connection, scope),
         workspaceId: scope,
-        now: timestamp(time.rows[0].now),
+        now: timestamp(now),
         workspace: {
           get: async () => {
             const result = await query(
@@ -235,11 +244,11 @@ export class PostgresFoundationRepository implements FoundationRepository {
       return result;
     } catch (error) {
       guard.close();
-      await connection.query("ROLLBACK");
+      destroy = await rollbackOrDestroy(connection);
       throw normalizePostgresError(error);
     } finally {
       guard.close();
-      connection.release();
+      connection.release(destroy);
     }
   }
 }

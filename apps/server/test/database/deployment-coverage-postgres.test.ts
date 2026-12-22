@@ -11,8 +11,8 @@ import {
   responderIdSchema,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
-import { PostgresCoverageRepository } from "../../src/platform/database/deployment-coverage.repository.js";
-import { PostgresConfigurationRepository } from "../../src/platform/database/configuration.repository.js";
+import { PostgresCoverageRepository } from "../../src/platform/database/repositories.js";
+import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { PostgresSecretWriter } from "../../src/platform/secrets/postgres-secret.writer.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";

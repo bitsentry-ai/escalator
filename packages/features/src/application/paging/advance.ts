@@ -130,11 +130,12 @@ async function validContacts(
   tx: DispatchTransaction,
   id: ResponderId,
   stepWorkId: string,
+  rawContacts?: readonly unknown[],
 ): Promise<PagingContact[]> {
   const candidates: PagingContact[] = [];
   const seen = new Set<string>();
   let index = 0;
-  for (const raw of await tx.routing.contacts(id)) {
+  for (const raw of rawContacts ?? (await tx.routing.contacts(id))) {
     index++;
     const parsed = pagingContactSchema.strip().safeParse(raw);
     // A contact from another workspace or responder is corrupt data: fail the step loudly.
@@ -268,6 +269,27 @@ export class PageAdvancement {
     for (const route of routes)
       await enqueueDelivery(tx, page.id, stepId, route);
   }
+  private async eligibleResponders(
+    tx: DispatchTransaction,
+    ids: readonly ResponderId[],
+    requireAck: boolean,
+  ): Promise<ResponderId[]> {
+    const responders =
+      ids.length > 1 && tx.responders.getMany
+        ? await tx.responders.getMany(ids)
+        : undefined;
+    const eligible: ResponderId[] = [];
+    for (const id of ids) {
+      const responder = responders
+        ? responders.get(id)
+        : await tx.responders.get(id);
+      if (!responder?.enabled) continue;
+      if (requireAck && !hasCapability(responder.role, "incident:acknowledge"))
+        continue;
+      eligible.push(id);
+    }
+    return eligible;
+  }
   private async routes(
     tx: DispatchTransaction,
     ids: readonly ResponderId[],
@@ -275,12 +297,20 @@ export class PageAdvancement {
     stepWorkId: string,
   ): Promise<{ responderId: ResponderId; contact: PagingContact }[]> {
     const routes: { responderId: ResponderId; contact: PagingContact }[] = [];
-    for (const id of ids) {
-      const responder = await tx.responders.get(id);
-      if (!responder?.enabled) continue;
-      if (requireAck && !hasCapability(responder.role, "incident:acknowledge"))
-        continue;
-      const candidates = await validContacts(tx, id, stepWorkId);
+    if (!ids.length) return routes;
+    const eligible = await this.eligibleResponders(tx, ids, requireAck);
+    if (!eligible.length) return routes;
+    const contactsByResponder =
+      eligible.length > 1 && tx.routing.contactsFor
+        ? await tx.routing.contactsFor(eligible)
+        : undefined;
+    for (const id of eligible) {
+      const candidates = await validContacts(
+        tx,
+        id,
+        stepWorkId,
+        contactsByResponder ? (contactsByResponder.get(id) ?? []) : undefined,
+      );
       const contact = candidates
         .filter((entry) => entry.enabled)
         .sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : 1))[0];

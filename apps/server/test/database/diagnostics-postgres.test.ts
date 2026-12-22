@@ -10,7 +10,7 @@ import {
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
 import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresPagingRepository } from "../../src/platform/database/paging.repository.js";
+import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import { PostgresDiagnosticsReader } from "../../src/platform/database/postgres-diagnostics.reader.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 

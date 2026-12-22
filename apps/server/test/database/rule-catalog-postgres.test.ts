@@ -1,16 +1,16 @@
-import { PostgresRuleReplayRepository } from "../../src/platform/database/rule-replay.repository.js";
-import { PostgresRuleResultsRepository } from "../../src/platform/database/rule-results.repository.js";
-import { PostgresRuleCatalogReadRepository } from "../../src/platform/database/rule-catalog-read.repository.js";
+import { PostgresRuleReplayRepository } from "../../src/platform/database/repositories.js";
+import { PostgresRuleResultsRepository } from "../../src/platform/database/repositories.js";
+import { PostgresRuleCatalogReadRepository } from "../../src/platform/database/repositories.js";
 import { randomUUID } from "node:crypto";
 import { serviceEnvironmentSchema } from "@bitsentry-escalator/features/contracts";
 import { resolve } from "node:path";
 import type { WorkspaceId } from "@bitsentry-escalator/features/contracts";
 import { ruleCatalogConformance } from "@escalator-test/rule-catalog";
 import { seedRuleLabelStream } from "@escalator-test/rule-label-seed";
-import { PostgresRuleCatalogRepository } from "../../src/platform/database/rule-catalog.repository.js";
-import { PostgresSignalRepository } from "../../src/platform/database/signals.repository.js";
-import { PostgresProbeRepository } from "../../src/platform/database/probes.repository.js";
-import { PostgresMetricsRepository } from "../../src/platform/database/metrics.repository.js";
+import { PostgresRuleCatalogRepository } from "../../src/platform/database/repositories.js";
+import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
+import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 ruleCatalogConformance(

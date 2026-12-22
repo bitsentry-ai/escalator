@@ -1,12 +1,15 @@
-import { checkPostgresCompatibility } from "../database/compatibility.js";
+import { scopedTransaction } from "../database/scoped.js";
 import type { Pool, PoolClient } from "pg";
 import type { WorkspaceId } from "@bitsentry-escalator/features/contracts";
 import {
   validateWorkClaim,
+  validateWorkDue,
   validateWorkResult,
 } from "@bitsentry-escalator/features/application";
 import type {
   DurableWorkStore,
+  WorkDue,
+  WorkDueQuery,
   WorkLease,
   WorkQueue,
   WorkResult,
@@ -17,30 +20,56 @@ function table(queue: WorkQueue): string {
   if (queue === "outbox") return "escalator_outbox";
   throw new Error("Invalid work queue");
 }
-/** The pool belongs to the host. Only short claim/settle transactions live here. */
+/** The pool belongs to the host. Only short claim, settle and due-peek transactions live here. */
 export class PostgresWorkStore implements DurableWorkStore {
   constructor(private readonly pool: Pool) {}
   private async scoped<T>(
     workspaceId: WorkspaceId,
     work: (client: PoolClient) => Promise<T>,
+    compatibility: "share" | "none" = "none",
   ): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("SET LOCAL statement_timeout = '5s'");
-      await client.query("SET LOCAL lock_timeout = '1s'");
-      await client.query("SELECT set_config('app.workspace_id', $1, true)", [
-        workspaceId,
-      ]);
-      const result = await work(client);
-      await client.query("COMMIT");
-      return result;
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    return scopedTransaction(
+      this.pool,
+      workspaceId,
+      {
+        statementTimeout: "5s",
+        compatibility,
+      },
+      work,
+    );
+  }
+  async due(input: WorkDueQuery): Promise<WorkDue[]> {
+    validateWorkDue(input);
+    const relation = table(input.queue);
+    return scopedTransaction(
+      this.pool,
+      input.workspaceId,
+      { statementTimeout: "5s", readOnly: true, compatibility: "read" },
+      async (client) =>
+        // A stable clock and separate branches let the pending scan stop at the due_at bound.
+        (
+          await client.query<WorkDue>(
+            `SELECT k.kind, LEAST(c.cnt, $3)::integer AS count
+            FROM (SELECT DISTINCT kind FROM unnest($2::text[]) AS kind) AS k
+            CROSS JOIN LATERAL (
+              SELECT count(*) AS cnt FROM (
+                (SELECT 1 FROM ${relation}
+                  WHERE workspace_id = $1 AND kind = k.kind
+                    AND state = 'pending' AND due_at <= statement_timestamp()
+                  LIMIT $3)
+                UNION ALL
+                (SELECT 1 FROM ${relation}
+                  WHERE workspace_id = $1 AND kind = k.kind
+                    AND state = 'running' AND lease_expires_at <= statement_timestamp()
+                  LIMIT $3)
+              ) AS s
+            ) AS c
+            WHERE c.cnt > 0
+            ORDER BY k.kind`,
+            [input.workspaceId, [...input.kinds], input.limit],
+          )
+        ).rows,
+    );
   }
   async claim(
     input: Parameters<DurableWorkStore["claim"]>[0],
@@ -48,17 +77,18 @@ export class PostgresWorkStore implements DurableWorkStore {
     validateWorkClaim(input);
     const relation = table(input.queue);
     if (!input.kinds.length) return undefined;
-    return this.scoped(input.workspaceId, async (client) => {
-      await checkPostgresCompatibility(client, true);
-      const result = await client.query<{
-        id: string;
-        kind: string;
-        payload: WorkLease["payload"];
-        attempt_count: number;
-        due_at: Date;
-        lease_expires_at: Date;
-      }>(
-        `WITH candidate AS (
+    return this.scoped(
+      input.workspaceId,
+      async (client) => {
+        const result = await client.query<{
+          id: string;
+          kind: string;
+          payload: WorkLease["payload"];
+          attempt_count: number;
+          due_at: Date;
+          lease_expires_at: Date;
+        }>(
+          `WITH candidate AS (
         SELECT id FROM ${relation}
         WHERE workspace_id = $1 AND kind = ANY($2::text[])
           AND ((state = 'pending' AND due_at <= clock_timestamp())
@@ -72,23 +102,25 @@ export class PostgresWorkStore implements DurableWorkStore {
         ${input.queue === "outbox" ? ", outcome = CASE WHEN work.state = 'running' THEN 'unknown' ELSE work.outcome END" : ""}
       FROM candidate WHERE work.workspace_id = $1 AND work.id = candidate.id
       RETURNING work.id, work.kind, work.payload, work.attempt_count, work.due_at, work.lease_expires_at`,
-        [input.workspaceId, [...input.kinds], input.token, input.leaseMs],
-      );
-      const row = result.rows[0];
-      return row
-        ? {
-            workspaceId: input.workspaceId,
-            queue: input.queue,
-            id: row.id,
-            kind: row.kind,
-            payload: row.payload,
-            token: input.token,
-            attempt: row.attempt_count,
-            dueAt: row.due_at.toISOString(),
-            leaseExpiresAt: row.lease_expires_at.toISOString(),
-          }
-        : undefined;
-    });
+          [input.workspaceId, [...input.kinds], input.token, input.leaseMs],
+        );
+        const row = result.rows[0];
+        return row
+          ? {
+              workspaceId: input.workspaceId,
+              queue: input.queue,
+              id: row.id,
+              kind: row.kind,
+              payload: row.payload,
+              token: input.token,
+              attempt: row.attempt_count,
+              dueAt: row.due_at.toISOString(),
+              leaseExpiresAt: row.lease_expires_at.toISOString(),
+            }
+          : undefined;
+      },
+      "share",
+    );
   }
   async settle(lease: WorkLease, result: WorkResult): Promise<boolean> {
     validateWorkResult(lease, result);
