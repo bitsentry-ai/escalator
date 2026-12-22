@@ -2,8 +2,8 @@
 
 `PageDelivery` consumes the persisted `paging.send` outbox intent. It locks the
 page before the work row, verifies the live claim and reads approved secret IDs
-from the stored payload. Acknowledged, resolved or superseded ladder steps cannot
-start another send. The provider receives the claim-bound secret-use context;
+from the stored payload. An acknowledged or resolved page cannot start another send.
+A page that is still unsent when a later step starts is sent late. The provider receives the claim-bound secret-use context;
 credentials are resolved by the host secret adapter only during the request.
 
 Before network I/O, one transaction commits an in-flight attempt and an
@@ -18,7 +18,8 @@ crashes before settling the outbox. A failed response retains only an allowliste
 reason and whether retry is allowed. Ambiguous requests remain unknown. Retries
 get separate attempts and grants, use exponential jitter between a 5-second base
 and a 60-second ceiling, and remain bounded by the runner's attempt budget.
-They never move the independently persisted escalation deadlines. Webhook
+Retries continue after the next step starts, and never move the independently
+persisted escalation deadlines. Webhook
 idempotency keys remain stable across attempts; external delivery is at least once.
 
 Acknowledgement can commit while provider I/O is pending. Its cancellation

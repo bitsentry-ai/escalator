@@ -180,7 +180,7 @@ test(
             });
           }
         }
-        await cancelDeliveryWork(tx, deliveries, true);
+        await cancelDeliveryWork(tx, deliveries);
       });
       const claimed = await work.claim({
         workspaceId: scope,

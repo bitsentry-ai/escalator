@@ -13,10 +13,7 @@ import {
   type Responder,
 } from "../src/contracts/index.js";
 import { startDeployment } from "../src/domain/deploy/lifecycle.js";
-import {
-  escalationSteps,
-  planEscalation,
-} from "../src/domain/escalation/ladder.js";
+import { escalationSteps } from "../src/domain/escalation/ladder.js";
 import { stuckDeploymentPolicy } from "../src/application/deploy/stuck-policy.js";
 import { PageCreation } from "../src/application/paging/create-page.js";
 import { PageAdvancement } from "../src/application/paging/advance.js";
@@ -263,32 +260,14 @@ test("foreign contact fails atomically instead of silently falling back", async 
   );
   assert.deepEqual(await f.recipients(page.id), []);
 });
-test("restarting after the first deadline skips stale deployer intents and keeps operator bounds", async () => {
+test("restarting after the fallback deadline still pages the deployer first", async () => {
   const f = await fixture();
   const page = await f.creation.open(f.scope, f.input);
   f.time(125);
   await f.advance.advance(await f.claim());
-  assert.deepEqual(await f.recipients(page.id), ["peer"]);
-  const decision = planEscalation({
-    policy: f.policy,
-    createdAt: page.createdAt,
-    now: "2026-10-04T00:10:00.000Z",
-    state: "open",
-    recordedStepIds: [],
-  });
-  assert.equal(decision.kind, "dispatch");
-  if (decision.kind === "dispatch")
-    assert.equal(decision.step.target, "operator");
-  assert.equal(
-    planEscalation({
-      policy: f.policy,
-      createdAt: page.createdAt,
-      now: "2026-10-04T00:00:00.000Z",
-      state: "acknowledged",
-      recordedStepIds: [],
-    }).kind,
-    "cancel",
-  );
+  assert.deepEqual(await f.recipients(page.id), ["primary"]);
+  await f.advance.advance(await f.claim());
+  assert.deepEqual((await f.recipients(page.id)).sort(), ["peer", "primary"]);
 });
 
 test("terminal operator notifications retain recipients without acknowledgement permission", async () => {
@@ -296,6 +275,9 @@ test("terminal operator notifications retain recipients without acknowledgement 
   const page = await f.creation.open(f.scope, f.input);
   f.responder({ role: "viewer" });
   f.time(240);
-  await f.advance.advance(await f.claim());
-  assert.deepEqual(await f.recipients(page.id), ["primary"]);
+  for (let i = 0; i < 4; i++) await f.advance.advance(await f.claim());
+  assert.deepEqual(
+    (await f.recipients(page.id)).filter((id) => id === "primary"),
+    ["primary"],
+  );
 });

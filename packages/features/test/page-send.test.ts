@@ -283,23 +283,30 @@ test("acknowledgement during I/O preserves late acceptance and enqueues a fresh 
     false,
   );
 });
-test("obsolete deadlines and stale leases cannot start provider I/O", async () => {
-  for (const obsolete of [false, true]) {
-    const f = await fixture();
-    const lease = await f.claim();
-    if (obsolete) f.advance(60000);
-    else await f.repository.foundation.expireLease(lease);
-    let calls = 0;
-    const sender = f.sender({
-      send: async () => {
-        calls++;
-        return { outcome: "accepted", receiptId: null };
-      },
-    });
-    assert.deepEqual(await sender.send(lease, signal()), { state: "stale" });
-    assert.equal(calls, 0);
-    assert.equal((await f.attempts()).length, 0);
-  }
+test("a stale lease cannot start provider I/O", async () => {
+  const f = await fixture();
+  const lease = await f.claim();
+  await f.repository.foundation.expireLease(lease);
+  const sender = f.sender({
+    send: () => assert.fail("stale claim reached provider"),
+  });
+  assert.deepEqual(await sender.send(lease, signal()), { state: "stale" });
+  assert.equal((await f.attempts()).length, 0);
+});
+test("a late page is sent and repeats until the next step that is still ahead", async () => {
+  const f = await fixture();
+  f.advance(90_000);
+  const expiries: number[] = [];
+  const delivery = new PageDelivery(
+    f.repository,
+    (_channel, expireSeconds) => {
+      expiries.push(expireSeconds);
+      return { send: async () => ({ outcome: "accepted", receiptId: "r" }) };
+    },
+    "https://oncall.example/",
+  );
+  await delivery.send(await f.claim(), signal());
+  assert.deepEqual(expiries, [30]);
 });
 test("untrusted provider receipt fields become unknown without persisting their contents", async () => {
   const f = await fixture();

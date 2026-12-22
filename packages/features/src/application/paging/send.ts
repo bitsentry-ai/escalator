@@ -18,7 +18,7 @@ import type { PagingRepository, PagingTransaction } from "./persistence.js";
 import { pagingWorkId } from "./work-ids.js";
 import type { WorkspaceId } from "../../contracts/identity.js";
 import { acknowledgementDigest } from "./acknowledge.js";
-import { cancelDeliveryWork } from "./cancel.js";
+import { cancelDeliveryWork, isClosed } from "./cancel.js";
 import { expectDefined } from "../../contracts/expect-defined.js";
 function attemptOutcome(outcome: string): "accepted" | "failed" | "unknown" {
   if (outcome === "accepted") return "accepted";
@@ -94,28 +94,6 @@ function settledByAttempts(
   if (attempts.some((entry) => entry.outcome === "failed" && !entry.retryable))
     return { state: "failed", outcome: "rejected" };
   return undefined;
-}
-/** A delivery is closed once its page is acknowledged or resolved, or its next escalation step is due. */
-async function deliveryClosed(
-  tx: PagingTransaction,
-  page: {
-    state: string;
-    policy: Parameters<typeof escalationSteps>[0];
-    createdAt: string;
-  },
-  stepId: string,
-): Promise<{ pageClosed: boolean; closed: boolean }> {
-  const step = await tx.steps.get(stepId);
-  const steps = escalationSteps(page.policy, page.createdAt);
-  const index = steps.findIndex((entry) => entry.id === step?.logicalStepId);
-  const next = steps[index + 1]?.dueAt;
-  const pageClosed = page.state === "acknowledged" || page.state === "resolved";
-  return {
-    pageClosed,
-    closed:
-      pageClosed ||
-      (next !== undefined && Date.parse(next) <= Date.parse(tx.now)),
-  };
 }
 /** Cancels the provider's emergency retries for a delivery that no longer needs them. */
 async function enqueueProviderCancel(
@@ -281,16 +259,17 @@ export class PageDelivery {
       )
         throw new Error("Invalid delivery reference");
       const steps = escalationSteps(page.policy, page.createdAt);
-      const index = steps.findIndex((entry) => entry.id === step.logicalStepId);
-      if (index < 0 || steps[index].dueAt !== step.dueAt)
-        throw new Error("Invalid delivery deadline");
-      const nextAt = steps[index + 1]?.dueAt;
       if (
-        page.state === "acknowledged" ||
-        page.state === "resolved" ||
-        (nextAt && Date.parse(nextAt) <= Date.parse(tx.now))
-      ) {
-        await cancelDeliveryWork(tx, [delivery], false);
+        steps.find((entry) => entry.id === step.logicalStepId)?.dueAt !==
+        step.dueAt
+      )
+        throw new Error("Invalid delivery deadline");
+      // The provider repeats the page until the next step starts.
+      const nextAt = steps.find(
+        (entry) => Date.parse(entry.dueAt) > Date.parse(tx.now),
+      )?.dueAt;
+      if (isClosed(page)) {
+        await cancelDeliveryWork(tx, [delivery]);
         return { state: "stale" };
       }
       const attempts = await deliveryAttempts(tx, delivery.id);
@@ -366,7 +345,7 @@ export class PageDelivery {
       };
     });
   }
-  /** Accepted completes; a closed step or a permanent failure fails; anything else retries with backoff. */
+  /** Accepted completes; a closed page or a permanent failure fails; anything else retries with backoff. */
   private outcome(
     finished: DeliveryAttempt,
     closed: boolean,
@@ -416,18 +395,14 @@ export class PageDelivery {
         page.acknowledgedBy !== null,
       );
       const recorded = await tx.attempts.finish(finished);
-      const { pageClosed, closed } = await deliveryClosed(
-        tx,
-        page,
-        prepared.delivery.stepId,
-      );
+      const closed = isClosed(page);
       const pushover = prepared.delivery.channel === "pushover";
       if (pushover && closed)
         await enqueueProviderCancel(tx, page.id, prepared);
       if (
         pushover &&
         finished.outcome === "accepted" &&
-        !pageClosed &&
+        !closed &&
         finished.providerReceiptId
       )
         await enqueueReceiptPoll(tx, page.id, prepared, {

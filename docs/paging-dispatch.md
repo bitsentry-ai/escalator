@@ -18,12 +18,16 @@ high, with contact ID as a deterministic tie-breaker; one route is selected for
 each recipient. Only opaque secret references and their approved binding IDs enter
 the outbox. Provider addresses and credentials remain in the secret store.
 
-After downtime, only the current overdue escalation level receives new delivery
-intents; obsolete unrecorded steps become skipped. Advancing also cancels older
-delivery/polling work and queues Pushover cancellation. Concurrent or reclaimed
-processing cannot replace frozen recipients or create another logical delivery.
-A clock rewind after claim retains the unprocessed deadline by requesting retry.
-Fallback exhaustion stays visible and never resolves the incident.
+Each step has its own durable job, and a job pages only the people of its own step.
+A step never cancels a page of another step and never waits for one. Only an
+acknowledgement or a resolve cancels pages. After downtime every overdue step pages
+its people, in the order of the policy. The one exception: a late fallback step or
+reminder is recorded as skipped when the next one is due too, because both page the
+same fallback people. A step that uses up its retries is tried again every minute until it
+is recorded or the page is closed. Concurrent or reclaimed processing cannot replace
+frozen recipients or create another logical delivery. A clock rewind after claim
+retains the unprocessed deadline by requesting retry. Fallback exhaustion stays
+visible and never resolves the incident.
 
 This part does not register production handlers. The next T2.5 parts supply
 provider dispatch, attempt/grant persistence, receipt acknowledgement and

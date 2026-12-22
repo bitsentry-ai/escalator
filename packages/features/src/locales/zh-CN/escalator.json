@@ -81,6 +81,7 @@
     "timeline": "升级时间线",
     "deliveries": "通知发送记录",
     "noDeliveries": "暂无发送记录。",
+    "notSent": "未发送",
     "attempt": "尝试",
     "afterAck": "确认后完成",
     "moreAttempts": "加载更多尝试",

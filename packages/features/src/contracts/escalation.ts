@@ -78,17 +78,6 @@ export interface EscalationStep {
   dueAt: string;
   target: EscalationTarget | "deployer" | "operator";
 }
-export type EscalationDecision =
-  | { kind: "cancel"; cancel: string[]; exhausted: boolean }
-  | { kind: "wait"; dueAt: string | null; skip: string[]; exhausted: boolean }
-  | {
-      kind: "dispatch";
-      step: EscalationStep;
-      skip: string[];
-      nextDueAt: string | null;
-      exhausted: boolean;
-    };
-
 const DEFAULT_LADDER = [
   { minute: 0, target: "primary" },
   { minute: 2, target: "primary" },

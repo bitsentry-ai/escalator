@@ -96,6 +96,7 @@ async function fixture() {
       token: randomUUID(),
       leaseMs: 5000,
     });
+  const advancement = new PageAdvancement(dispatchRepository);
   return {
     scope,
     repository,
@@ -103,11 +104,19 @@ async function fixture() {
     schedules,
     contacts,
     claim,
+    /** Runs every due step job, as one server does. */
+    drain: async () => {
+      for (let lease = await claim(); lease; lease = await claim())
+        await repository.foundation.settle(
+          lease,
+          await advancement.advance(lease),
+        );
+    },
     setNow: (value: string) => {
       now = new Date(value);
     },
     creation: new PageCreation(repository),
-    advancement: new PageAdvancement(dispatchRepository),
+    advancement,
   };
 }
 test("incident, immutable policy, all deadlines and audit are created idempotently", async () => {
@@ -159,25 +168,45 @@ test("dispatch freezes the selected recipient and approved secret reference acro
   });
   assert.deepEqual(send?.payload.approvedSecretIds, ["secret-primary"]);
 });
-test("restart dispatches only the current overdue level and persists obsolete skips", async () => {
+test("a restart pages every overdue step in policy order and only the newest fallback page", async () => {
   const f = await fixture();
+  f.input.policy.terminal.maxReminders = 3;
   const page = await f.creation.open(f.scope, f.input);
-  f.setNow("2026-09-20T00:13:00.000Z");
-  const lease = (await f.claim())!;
-  await f.advancement.advance(lease);
+  f.setNow("2026-09-20T00:20:30.000Z");
+  await f.drain();
+  const paged: unknown[] = [];
+  for (;;) {
+    const send = await f.repository.foundation.claim({
+      workspaceId: f.scope,
+      queue: "outbox",
+      kinds: ["paging.send"],
+      token: randomUUID(),
+      leaseMs: 5000,
+    });
+    if (!send) break;
+    await f.repository.transaction(f.scope, async (tx) => {
+      const delivery = (await tx.deliveries.get(
+        String(send.payload.deliveryId),
+      ))!;
+      const step = (await tx.steps.get(delivery.stepId))!;
+      paged.push([step.logicalStepId, delivery.recipientId]);
+    });
+  }
+  assert.deepEqual(paged, [
+    ["step-0", "primary"],
+    ["step-1", "primary"],
+    ["step-2", "primary"],
+    ["step-3", "peer"],
+    ["reminder:3", "peer"],
+  ]);
   await f.repository.transaction(f.scope, async (tx) => {
     const steps = (await tx.steps.forPage(page.id, { limit: 100 })).items;
-    assert.equal(
-      steps.filter((step) => step.disposition === "skipped").length,
-      3,
-    );
     assert.deepEqual(
-      steps.find((step) => step.disposition === "dispatch")?.recipientIds,
-      ["peer"],
-    );
-    assert.equal(
-      (await tx.deliveries.forPage(page.id, { limit: 100 })).items.length,
-      1,
+      steps
+        .filter((step) => step.disposition === "skipped")
+        .map((step) => step.logicalStepId)
+        .sort(),
+      ["reminder:1", "reminder:2", "step-4"],
     );
   });
 });
@@ -205,7 +234,7 @@ test("missing coverage is explicit and fallback exhaustion never resolves a page
     contact.enabled = false;
   });
   f.setNow("2026-09-20T00:17:00.000Z");
-  await f.advancement.advance((await f.claim())!);
+  await f.drain();
   await f.repository.transaction(f.scope, async (tx) => {
     assert.equal((await tx.pages.get(page.id))?.state, "exhausted");
     assert.equal((await tx.pages.get(page.id))?.resolvedAt, null);
@@ -232,45 +261,37 @@ test("a clock rewind between claim and dispatch preserves the unprocessed deadli
     );
   });
 });
-test("advancing cancels an older outbox lease and schedules provider cancellation", async () => {
+test("the next step leaves an unsent page of the step before it alone", async () => {
   const f = await fixture();
   f.contacts[0]!.channel = "pushover";
-  const page = await f.creation.open(f.scope, f.input);
+  await f.creation.open(f.scope, f.input);
   await f.advancement.advance((await f.claim())!);
   const oldSend = (await f.repository.foundation.claim({
     workspaceId: f.scope,
     queue: "outbox",
     kinds: ["paging.send"],
     token: randomUUID(),
-    leaseMs: 5000,
+    leaseMs: 180_000,
   }))!;
   f.setNow("2026-09-20T00:02:00.000Z");
-  await f.advancement.advance((await f.claim())!);
-  assert.equal(await f.repository.foundation.committed(oldSend), false);
+  await f.drain();
+  assert.equal(
+    await f.repository.foundation.claim({
+      workspaceId: f.scope,
+      queue: "job",
+      kinds: ["paging.cancel"],
+      token: randomUUID(),
+      leaseMs: 5000,
+    }),
+    undefined,
+  );
   assert.equal(
     await f.repository.foundation.settle(oldSend, {
       state: "completed",
       outcome: "accepted",
     }),
-    false,
+    true,
   );
-  const cancel = await f.repository.foundation.claim({
-    workspaceId: f.scope,
-    queue: "job",
-    kinds: ["paging.cancel"],
-    token: randomUUID(),
-    leaseMs: 5000,
-  });
-  assert.equal(cancel?.payload.deliveryId, oldSend.payload.deliveryId);
-  assert.equal(cancel?.payload.pageId, page.id);
-  const next = await f.repository.foundation.claim({
-    workspaceId: f.scope,
-    queue: "outbox",
-    kinds: ["paging.send"],
-    token: randomUUID(),
-    leaseMs: 5000,
-  });
-  assert.notEqual(next?.payload.deliveryId, oldSend.payload.deliveryId);
 });
 test("concurrent processing of one claimed deadline creates one logical delivery", async () => {
   const f = await fixture();
@@ -303,10 +324,10 @@ test("recipient resolution uses the step deadline rather than delayed dispatch t
   });
   const page = await f.creation.open(f.scope, f.input);
   f.setNow("2026-09-20T00:13:00.000Z");
-  await f.advancement.advance((await f.claim())!);
+  await f.drain();
   await f.repository.transaction(f.scope, async (tx) => {
     const steps = (await tx.steps.forPage(page.id, { limit: 100 })).items;
-    const active = steps.find((step) => step.disposition === "dispatch")!;
+    const active = steps.find((step) => step.logicalStepId === "step-3")!;
     assert.equal(active.dueAt, "2026-09-20T00:12:00.000Z");
     assert.deepEqual(active.recipientIds, ["primary"]);
   });

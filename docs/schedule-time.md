@@ -22,4 +22,4 @@ The default ladder targets primary at 0/2/7 minutes, peer at 12, and fallback at
 
 Terminal behavior is required configuration: choose the fallback reminder interval/count and the recipients of a final operator notification. Exhaustion leaves the page open. After the bounded reminders and final notification there is no implicit acknowledgement or resolution.
 
-On restart, the planner selects only the current overdue level and marks older pending levels skipped. Recorded intents prevent regression or duplicate dispatch, including after a clock adjustment. Acknowledgement/resolution cancels all remaining intents. The planner does not call providers: persistence will atomically save its decision and freeze each step's recipients before delivery retries in later Phase 2 parts.
+On restart, every overdue step pages the people who were on call at its deadline; see [paging-dispatch.md](paging-dispatch.md). Recorded steps prevent duplicate dispatch, including after a clock adjustment. Acknowledgement or resolution cancels all remaining steps.

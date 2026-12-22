@@ -46,15 +46,16 @@ export function retryDelay(
     throw new Error("Invalid jitter source");
   return Math.max(1, Math.floor(ceiling / 2 + (sample * ceiling) / 2));
 }
-/** Each link of these chains enqueues its successor only when it commits; a heartbeat
- * deadline is the only pending check for its generation. Terminal failure re-arms the
- * same link (fencing identity unchanged) after the maximum backoff with a fresh attempt
- * budget instead of silently ending the chain. */
-const selfReschedulingJobKinds: ReadonlySet<string> = new Set([
+/** Nothing else would redo this work: each link of a chain enqueues its successor only when
+ * it commits, and only its own job checks a heartbeat deadline or pages an escalation step.
+ * Terminal failure re-arms the same job (fencing identity unchanged) after the maximum
+ * backoff with a fresh attempt budget instead of silently ending it. */
+const rearmedJobKinds: ReadonlySet<string> = new Set([
   "probe.execute",
   "heartbeat.deadline",
   "metrics.poll",
   "rules.evaluate",
+  "paging.step",
 ]);
 export class DurableWorkRunner {
   private readonly rearms = new WeakSet<WorkResult>();
@@ -171,7 +172,7 @@ export class DurableWorkRunner {
     lease: WorkLease,
     outcome: "unknown" | "rejected" | undefined,
   ): WorkResult {
-    if (lease.queue !== "job" || !selfReschedulingJobKinds.has(lease.kind))
+    if (lease.queue !== "job" || !rearmedJobKinds.has(lease.kind))
       return { state: "failed", outcome };
     const rearm: WorkResult = {
       state: "wait",
