@@ -12,13 +12,7 @@ secretStoreConformance("standalone encrypted secrets", () => {
     activeKeyId: "fixture",
     keys: { fixture: Buffer.alloc(32, 1).toString("base64") },
   });
-  let reads = 0;
   let revoked = false;
-  const open = keys.open.bind(keys);
-  keys.open = (identity, envelope) => {
-    reads++;
-    return open(identity, envelope);
-  };
   const identity = {
     workspaceId: seed.request.workspaceId,
     id: seed.request.secretId,
@@ -32,7 +26,6 @@ secretStoreConformance("standalone encrypted secrets", () => {
   return {
     ...seed,
     store,
-    reads: () => reads,
     revoke: () => {
       revoked = true;
     },

@@ -25,14 +25,13 @@ function fixture(
     claimToken: "claim_a",
     signal: abort.signal,
   };
-  const requests: SecretUse[] = [];
   const host: SecretStore = {
     withSecret: async (request, consume) => {
-      requests.push(request);
+      if (request !== use) throw new SecretAccessError();
       return consume(bytes);
     },
   };
-  return { abort, use, requests, bytes, store: modelCredentialSecrets(host) };
+  return { abort, use, bytes, store: modelCredentialSecrets(host) };
 }
 test("model projection delegates the live claim unchanged and wipes only its owned key bytes", async () => {
   const f = fixture();
@@ -44,7 +43,6 @@ test("model projection delegates the live claim unchanged and wipes only its own
     return "response";
   });
   assert.equal(value, "response");
-  assert.equal(f.requests[0], f.use);
   assert.ok(retained!.every((n) => n === 0));
   assert.deepEqual(f.bytes, original);
 });

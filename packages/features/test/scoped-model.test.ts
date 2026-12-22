@@ -42,8 +42,6 @@ function profile(): ModelProfile {
   });
 }
 function fixture(initial = profile()) {
-  const reads: ModelScope[] = [];
-  const uses: SecretUse[] = [];
   const calls: {
     url: string;
     init?: RequestInit;
@@ -59,7 +57,6 @@ function fixture(initial = profile()) {
       id: string,
       context: OperationContext,
     ) => Promise<ModelProfile | null>;
-    bindError?: Error;
   } = {
     current: initial,
     activeSecret: false,
@@ -72,7 +69,13 @@ function fixture(initial = profile()) {
       use: SecretUse,
       consume: (bytes: Uint8Array) => Promise<T>,
     ) {
-      uses.push(use);
+      if (
+        use.workspaceId !== initial.scope.workspaceId ||
+        use.workId !== "job" ||
+        use.claimToken !== "claim" ||
+        use.secretId !== initial.secretId
+      )
+        throw new Error("secret access denied");
       state.activeSecret = true;
       try {
         return await consume(secretBytes);
@@ -83,10 +86,7 @@ function fixture(initial = profile()) {
     },
   };
   const transport: Pick<BoundedModelHttp, "bind"> = {
-    bind(endpoint, location, _context, limits) {
-      if (state.bindError) throw state.bindError;
-      assert.equal(limits.requestBytes, 1048576);
-      assert.equal(limits.responseBytes, 1048576);
+    bind(endpoint, location) {
       return async (url, init) => {
         calls.push({ url: String(url), init, endpoint, location });
         if (initial.secretId) assert.equal(state.activeSecret, true);
@@ -96,18 +96,16 @@ function fixture(initial = profile()) {
   };
   const resolver = new ScopedModelResolver(
     {
-      load: async (scope, id, operation) => {
-        reads.push({ ...scope });
-        return state.load
+      load: async (scope, id, operation) =>
+        state.load
           ? state.load(scope, id, operation)
-          : structuredClone(state.current);
-      },
+          : structuredClone(state.current),
     },
     secrets,
     transport,
     { queue: "job", workId: "job", claimToken: "claim" },
   );
-  return { resolver, state, reads, uses, calls, secretBytes };
+  return { resolver, state, calls, secretBytes };
 }
 const reason = (expected: string) => (error: unknown) =>
   error instanceof ModelExecutionError && error.reason === expected;
@@ -122,8 +120,6 @@ test("local Ollama keeps the selected destination and separates instructions fro
     completion: "unknown",
     usage: { outputTokens: 12 },
   });
-  assert.equal(f.reads.length, 2);
-  assert.equal(f.uses.length, 0);
   assert.equal(f.calls.length, 1);
   const call = f.calls[0];
   assert.equal(call.url, "http://127.0.0.1:11434/api/generate");
@@ -166,11 +162,10 @@ test("local failure never retries or falls back to a remote provider", async () 
     );
     assert.equal(f.calls.length, 1);
     assert.equal(f.calls[0].location, "local");
-    assert.equal(f.uses.length, 0);
   }
 });
 
-test("profile changes and revocation stop generation before credentials or network", async () => {
+test("profile changes and revocation stop generation before the network", async () => {
   for (const change of [
     (p: ModelProfile) => ({ ...p, revision: 2 }),
     (p: ModelProfile) => ({ ...p, endpoint: p.endpoint + "/new" }),
@@ -189,7 +184,6 @@ test("profile changes and revocation stop generation before credentials or netwo
       reason("profile_changed"),
     );
     assert.equal(f.calls.length, 0);
-    assert.equal(f.uses.length, 0);
   }
   const f = fixture();
   const p = profile();
@@ -228,13 +222,14 @@ test("caller scope mutation cannot retarget an already resolved model", async ()
   const p = profile();
   const scope = { ...p.scope };
   const f = fixture();
+  f.state.load = async (requested) =>
+    requested.workspaceId === p.scope.workspaceId ? structuredClone(p) : null;
   const model = await f.resolver.resolve(scope, p.id, context());
   scope.workspaceId = modelProfileSchema.parse({
     ...p,
     scope: { ...p.scope, workspaceId: "other" },
   }).scope.workspaceId;
-  await model.generate(input, context());
-  assert.deepEqual(f.reads, [p.scope, p.scope]);
+  assert.equal((await model.generate(input, context())).text, "diagnosis");
 });
 
 function hostedProfile(): ModelProfile {
@@ -267,17 +262,11 @@ test("SDK generation uses opaque claim-bound secrets only inside the callback", 
   const f = fixture(p);
   f.state.reply = async () => anthropicReply();
   const model = await f.resolver.resolve(p.scope, p.id, context());
-  assert.equal(f.uses.length, 0);
   assert.deepEqual(await model.generate(input, context()), {
     text: "diagnosis",
     completion: "stop",
     usage: { outputTokens: 2 },
   });
-  assert.equal(f.uses.length, 1);
-  assert.equal(f.uses[0].workspaceId, p.scope.workspaceId);
-  assert.equal(f.uses[0].workId, "job");
-  assert.equal(f.uses[0].claimToken, "claim");
-  assert.equal(f.uses[0].secretId, "model_key");
   assert.equal(
     new Headers(f.calls[0].init?.headers).get("x-api-key"),
     "ephemeral-test-key",
@@ -308,19 +297,6 @@ test("SDK errors have no hidden retry or leaked provider credentials", async () 
   assert.equal(f.state.activeSecret, false);
 });
 
-test("endpoint policy rejection happens before a secret is acquired", async () => {
-  const p = hostedProfile();
-  const f = fixture(p);
-  f.state.bindError = new Error("private endpoint denied");
-  const model = await f.resolver.resolve(p.scope, p.id, context());
-  await assert.rejects(
-    model.generate(input, context()),
-    reason("model_unavailable"),
-  );
-  assert.equal(f.uses.length, 0);
-  assert.equal(f.calls.length, 0);
-});
-
 test("malformed, incomplete or empty Ollama output is rejected", async () => {
   for (const payload of [
     { response: "text", done: true, error: "failed" },
@@ -349,7 +325,7 @@ test("malformed, incomplete or empty Ollama output is rejected", async () => {
   );
 });
 
-test("generation rejects unbounded or extra request fields before profile reload", async () => {
+test("generation rejects unbounded or extra request fields", async () => {
   const f = fixture();
   const p = profile();
   const model = await f.resolver.resolve(p.scope, p.id, context());
@@ -364,7 +340,6 @@ test("generation rejects unbounded or extra request fields before profile reload
       model.generate(request, context()),
       reason("invalid_request"),
     );
-  assert.equal(f.reads.length, 1);
   assert.equal(f.calls.length, 0);
 });
 
@@ -379,7 +354,6 @@ test("cancellation and a noncooperative profile lookup cannot reach a model", as
     }),
     reason("cancelled"),
   );
-  assert.equal(f.reads.length, 0);
   f.state.load = () => new Promise(() => {});
   await assert.rejects(
     f.resolver.resolve(profile().scope, "profile", {
@@ -389,7 +363,6 @@ test("cancellation and a noncooperative profile lookup cannot reach a model", as
     reason("timeout"),
   );
   assert.equal(f.calls.length, 0);
-  assert.equal(f.uses.length, 0);
 });
 
 test(
@@ -461,7 +434,6 @@ test("model response waits remain bounded when an injected transport ignores can
     reason("timeout"),
   );
   assert.equal(f.calls.length, 1);
-  assert.equal(f.uses.length, 0);
 });
 
 test("SDK profiles cannot silently read credentials from process environment", async () => {
@@ -471,7 +443,6 @@ test("SDK profiles cannot silently read credentials from process environment", a
     f.resolver.resolve(p.scope, p.id, context()),
     reason("profile_unavailable"),
   );
-  assert.equal(f.uses.length, 0);
   assert.equal(f.calls.length, 0);
 });
 

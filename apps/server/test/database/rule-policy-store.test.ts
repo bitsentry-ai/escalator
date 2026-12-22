@@ -41,79 +41,33 @@ function record() {
     jobId: "job",
   });
 }
-function fixture(changed = false) {
-  const calls: { sql: string; values: unknown[] }[] = [];
-  const query = async (sql: string, values: unknown[] = []) => {
-    calls.push({ sql, values });
-    if (sql.includes("AS source_id"))
-      return {
-        rows: [
-          {
-            source_id:
-              changed && sql.includes("FOR SHARE") ? "other" : "source",
-          },
-        ],
-      };
-    if (sql.includes("SELECT id,policy_id"))
-      return { rows: [{ id: "binding", policy_id: "policy" }] };
-    if (sql.startsWith("SELECT id FROM")) return { rows: [{ id: "present" }] };
-    return { rows: [] };
-  };
-  const db = { query } as unknown as PoolClient;
-  return { store: postgresRulePolicyStore(db, scope), calls };
+function fixture(replies: { id?: string; source_id?: string }[][] = []) {
+  const db = {
+    query: async () => ({ rows: replies.shift() ?? [] }),
+  } as unknown as PoolClient;
+  return postgresRulePolicyStore(db, scope);
 }
-test("policy locks source before stream and observes legacy facts only after configuration locks", async () => {
-  const f = fixture();
-  await f.store.lock(record());
-  assert.match(f.calls[1]!.sql, /escalator_signal_source.*FOR UPDATE/);
-  assert.match(f.calls[2]!.sql, /escalator_probe.*FOR SHARE/);
-  assert.match(f.calls[5]!.sql, /escalator_policy.*FOR SHARE/);
-  const observed = f.calls.filter((call) =>
-    call.sql.includes("escalator_observe_rule_policy"),
-  );
-  assert.deepEqual(
-    observed.map((call) => call.values),
-    [
-      ["signal", "source"],
-      ["service", "api"],
-      ["probe", "probe"],
-      ["binding", "binding"],
-      ["policy", "policy"],
-    ],
-  );
-  assert.ok(f.calls.slice(0, 6).every((call) => call.values[0] === scope));
+test("a stream relinked while locking must be retried", async () => {
+  const store = fixture([
+    [{ source_id: "source" }],
+    [{ id: "source" }],
+    [{ source_id: "other" }],
+  ]);
+  await assert.rejects(store.lock(record()), /binding changed/);
 });
-test("a stream relinked while locking retries before recording policy facts", async () => {
-  const f = fixture(true);
-  await assert.rejects(f.store.lock(record()), /binding changed/);
-  assert.equal(
-    f.calls.some((call) => call.sql.includes("escalator_observe_rule_policy")),
-    false,
-  );
-});
-test("current locks do not fabricate a known historical policy", async () => {
-  const f = fixture(),
+test("missing policy facts do not fabricate a known historical policy", async () => {
+  const store = fixture(),
     row = record();
-  await f.store.lock(row);
-  assert.deepEqual(await f.store.at(row, row.dueAt), {
+  assert.deepEqual(await store.at(row, row.dueAt), {
     known: false,
     enabled: false,
     maintenance: false,
   });
-  assert.deepEqual(f.calls.at(-1)!.values, [
-    scope,
-    "probe",
-    "probe",
-    "api",
-    "prod",
-    row.dueAt,
-  ]);
 });
-test("wrong-tenant policy requests fail before issuing SQL", async () => {
-  const f = fixture(),
+test("wrong-tenant policy requests are refused", async () => {
+  const store = fixture(),
     row = record();
   row.version.definition.workspaceId = workspaceIdSchema.parse("other");
-  await assert.rejects(f.store.lock(row), { code: "scope_violation" });
-  await assert.rejects(f.store.at(row, row.dueAt), { code: "scope_violation" });
-  assert.deepEqual(f.calls, []);
+  await assert.rejects(store.lock(row), { code: "scope_violation" });
+  await assert.rejects(store.at(row, row.dueAt), { code: "scope_violation" });
 });

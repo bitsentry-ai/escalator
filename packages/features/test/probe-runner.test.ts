@@ -29,10 +29,9 @@ test("HTTP runner returns only bounded verdict metadata, never response evidence
   const bytes = Buffer.from(
     JSON.stringify({ header: "authorization", value: "Bearer private-token" }),
   );
-  let scope: unknown;
   const secrets: SecretStore = {
     withSecret: async (use, consume) => {
-      scope = use.workspaceId;
+      assert.equal(use.workspaceId, "local");
       try {
         return await consume(bytes);
       } finally {
@@ -60,7 +59,6 @@ test("HTTP runner returns only bounded verdict metadata, never response evidence
     statusCode: 200,
     durationMs: 0,
   });
-  assert.equal(scope, "local");
   assert.equal(calls[0].headers.authorization, "Bearer private-token");
   assert.ok(bytes.every((value) => value === 0));
   assert.equal(JSON.stringify(result).includes("secret"), false);

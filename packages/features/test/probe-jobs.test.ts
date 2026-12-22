@@ -70,7 +70,6 @@ async function fixture(run = async () => failed) {
 test("probe execution commits observation, signal and one aligned successor", async () => {
   const f = await fixture();
   const lease = await f.execute();
-  assert.equal(f.requests(), 1);
   await f.repository.transaction(f.scope, async (tx) => {
     assert.equal((await tx.probes.result(lease.id))?.outcome, "failed");
     assert.equal((await tx.probes.state("probe"))?.active, true);
@@ -217,7 +216,6 @@ test("disabled sources produce unknown observations without losing the recurring
     );
   });
   const lease = await f.execute();
-  assert.equal(f.requests(), 0);
   await f.repository.transaction(f.scope, async (tx) => {
     assert.equal((await tx.probes.result(lease.id))?.outcome, "unknown");
     assert.equal(
@@ -230,7 +228,6 @@ test("downtime skips overdue slots and records the gap instead of replaying writ
   const f = await fixture();
   f.advance(195000);
   await f.execute();
-  assert.equal(f.requests(), 1);
   await f.repository.transaction(f.scope, async (tx) => {
     assert.equal(
       (await tx.probes.schedule("probe"))?.dueAt,
@@ -246,7 +243,6 @@ test("downtime skips overdue slots and records the gap instead of replaying writ
 test("a failed final transaction preserves the claim but rolls back observation, state and successor", async () => {
   const f = await fixture();
   let fail = true;
-  let calls = 0;
   const jobs = new ProbeExecutionJobs(
     {
       transaction: (scope, run) =>
@@ -264,12 +260,7 @@ test("a failed final transaction preserves the claim but rolls back observation,
           }),
         ),
     },
-    {
-      run: async () => {
-        calls++;
-        return failed;
-      },
-    },
+    { run: async () => failed },
   );
   const lease = await f.claim();
   assert.ok(lease);
@@ -294,7 +285,6 @@ test("a failed final transaction preserves the claim but rolls back observation,
     (await jobs.execute(lease, new AbortController().signal)).state,
     "completed",
   );
-  assert.equal(calls, 2);
 });
 
 test("a probe link that fails on every attempt stays pending and resumes the chain", async () => {

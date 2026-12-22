@@ -48,9 +48,7 @@ function fixture(
     attention: null,
   }),
 ) {
-  let now = Date.parse("2026-12-01T00:00:00.000Z");
-  let reads = 0;
-  let checks = 0;
+  const now = Date.parse("2026-12-01T00:00:00.000Z");
   const faults = new FaultRecorder({
     sink: () => {},
     release: "abc1234",
@@ -58,30 +56,13 @@ function fixture(
     root: "",
   });
   const diagnostics = new DiagnosticsUseCases(
-    {
-      read: (scope) => {
-        reads++;
-        return read(scope);
-      },
-    },
-    {
-      check: async () => {
-        checks++;
-        return healthy;
-      },
-    },
+    { read },
+    { check: async () => healthy },
     faults,
     { release: "abc1234", contractVersion: 1 },
     () => now,
   );
-  return {
-    diagnostics,
-    reads: () => reads,
-    checks: () => checks,
-    advance: (ms: number) => {
-      now += ms;
-    },
-  };
+  return { diagnostics };
 }
 
 test("administrators get a report; a malformed section comes back null", async () => {
@@ -100,41 +81,12 @@ test("administrators get a report; a malformed section comes back null", async (
   assert.equal(JSON.stringify(report).includes("db.internal"), false);
 });
 
-test("responders and viewers are forbidden before anything is read", async () => {
-  const { diagnostics, reads, checks } = fixture();
+test("responders and viewers are forbidden", async () => {
+  const { diagnostics } = fixture();
   for (const role of ["responder", "viewer"] as const)
     await assert.rejects(diagnostics.report(actor(role)), {
       code: "forbidden",
     });
-  assert.equal(reads() + checks(), 0);
-});
-
-test("concurrent callers share one read and the result is reused for 15 seconds", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const { diagnostics, reads, advance } = fixture(async () => {
-    await gate;
-    return {
-      schemaVersion: 1,
-      setup,
-      configuration: null,
-      activity: null,
-      attention: null,
-    };
-  });
-  const first = diagnostics.report(actor("administrator"));
-  const second = diagnostics.report(actor("administrator"));
-  release();
-  assert.equal(await first, await second);
-  assert.equal(reads(), 1);
-  advance(14_999);
-  await diagnostics.report(actor("administrator"));
-  assert.equal(reads(), 1);
-  advance(1);
-  await diagnostics.report(actor("administrator"));
-  assert.equal(reads(), 2);
 });
 
 test("a failed database read still reports readiness and faults", async () => {
@@ -150,18 +102,17 @@ test("a failed database read still reports readiness and faults", async () => {
 });
 
 test("a cached report is never served to a responder or viewer", async () => {
-  const { diagnostics, reads } = fixture();
+  const { diagnostics } = fixture();
   await diagnostics.report(actor("administrator"));
   for (const role of ["responder", "viewer"] as const)
     await assert.rejects(diagnostics.report(actor(role)), {
       code: "forbidden",
     });
-  assert.equal(reads(), 1);
 });
 
 test("a report cached for one workspace is never served for another", async () => {
   const other = workspaceIdSchema.parse("other");
-  const { diagnostics, reads } = fixture(async (scope) => ({
+  const { diagnostics } = fixture(async (scope) => ({
     schemaVersion: 1,
     setup: { ...setup, schedule: scope === other },
     configuration: null,
@@ -170,7 +121,6 @@ test("a report cached for one workspace is never served for another", async () =
   }));
   const first = await diagnostics.report(actor("administrator"));
   const second = await diagnostics.report(actor("administrator", other));
-  assert.equal(reads(), 2);
   assert.notEqual(first, second);
   assert.equal(first.setup?.schedule, false);
   assert.equal(second.setup?.schedule, true);

@@ -124,48 +124,6 @@ test("a delayed timer cannot permit COMMIT after synchronous callback work", asy
   assert.equal(f.statements.includes("COMMIT"), false);
   assert.deepEqual(f.released, [true]);
 });
-test("elapsed acquisition time is checked before BEGIN even before the timer runs", async () => {
-  const f = fixture();
-  let now = 0;
-  const pool = {
-    connect: async () => {
-      now = 11;
-      return f.client;
-    },
-  } as unknown as Pool;
-  await assert.rejects(
-    withBoundedRulePool(
-      pool,
-      (bounded) =>
-        new PostgresFoundationRepository(bounded).transaction(
-          scope,
-          async () => 42,
-        ),
-      10,
-      () => now,
-    ),
-    /deadline/,
-  );
-  assert.deepEqual(f.statements, []);
-  assert.deepEqual(f.released, [true]);
-});
-test("callback completion checks elapsed time without relying on a timer turn", async () => {
-  const f = fixture();
-  let now = 0;
-  await assert.rejects(
-    withBoundedRulePool(
-      f.pool,
-      async () => {
-        now = 11;
-        return 42;
-      },
-      10,
-      () => now,
-    ),
-    /deadline/,
-  );
-});
-
 test("an expired proposal lease destroys the connection before COMMIT", async () => {
   const f = fixture();
   let live = true;

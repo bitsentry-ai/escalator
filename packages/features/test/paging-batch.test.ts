@@ -124,7 +124,6 @@ test("batched advance routing skips disabled responders before contact validatio
     });
   });
   now = new Date("2026-10-01T00:17:01.000Z");
-  let sawBatch = false;
   const wrappedRepo = {
     transaction<T>(
       scope: typeof ws,
@@ -136,10 +135,8 @@ test("batched advance routing skips disabled responders before contact validatio
           routing: {
             schedule: async () => undefined,
             contacts: tx.routing.contacts,
-            contactsFor: async (ids) => {
-              sawBatch = true;
-              assert.deepEqual(ids, [enabledId, peerId]);
-              return new Map([
+            contactsFor: async () =>
+              new Map([
                 [
                   enabledId,
                   [
@@ -182,8 +179,7 @@ test("batched advance routing skips disabled responders before contact validatio
                     },
                   ],
                 ],
-              ]);
-            },
+              ]),
           },
         }),
       );
@@ -210,7 +206,6 @@ test("batched advance routing skips disabled responders before contact validatio
       leaseMs: 5000,
     });
   }
-  assert.equal(sawBatch, true);
   const audits = await repo.transaction(ws, (tx) =>
     tx.audit.list({ limit: 50 }),
   );

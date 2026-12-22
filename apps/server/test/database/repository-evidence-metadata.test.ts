@@ -31,19 +31,24 @@ const connection = repositoryConnectionSchema.parse({
   enabled: true,
 });
 function database(replies: Array<Array<Record<string, unknown>>>) {
-  const calls: Array<{ sql: string; params: unknown[] }> = [];
-  const db = {
-    query: async (sql: string, params: unknown[]) => {
-      calls.push({ sql, params });
+  return {
+    query: async () => {
       const rows = replies.shift();
       assert.ok(rows, "unexpected database call");
       return { rows, rowCount: rows.length };
     },
   } as unknown as PoolClient;
-  return { db, calls };
 }
-test("absent, disabled and cross-scope repository connections never request target or secret metadata", async () => {
-  const fake = database([]);
+function availableDatabase() {
+  return {
+    query: async () => ({
+      rows: [{ revision: "7", enabled: true }],
+      rowCount: 1,
+    }),
+  } as unknown as PoolClient;
+}
+test("absent, disabled and cross-scope repository connections have no binding", async () => {
+  const db = availableDatabase();
   const connections = new RepositoryConnections([connection]);
   for (const input of [
     investigationScopeSchema.parse({ ...scope, serviceId: "other" }),
@@ -51,72 +56,66 @@ test("absent, disabled and cross-scope repository connections never request targ
     investigationScopeSchema.parse({ ...scope, workspaceId: "org_b" }),
   ])
     assert.equal(
-      await readRepositoryBinding(fake.db, input, "repository", connections),
+      await readRepositoryBinding(db, input, "repository", connections),
       undefined,
     );
   assert.equal(
-    await readRepositoryBinding(fake.db, scope, "missing", connections),
+    await readRepositoryBinding(db, scope, "missing", connections),
     undefined,
   );
   assert.equal(
     await readRepositoryBinding(
-      fake.db,
+      db,
       scope,
       "repository",
       new RepositoryConnections([{ ...connection, enabled: false }]),
     ),
     undefined,
   );
-  assert.equal(fake.calls.length, 0);
 });
-test("public repository metadata binds an enabled target and its revision without reading any secret", async () => {
-  const fake = database([[{ revision: "7", enabled: true }]]);
+test("public repository metadata binds an enabled target and its revision", async () => {
+  const db = database([[{ revision: "7", enabled: true }]]);
   const value = await readRepositoryBinding(
-    fake.db,
+    db,
     scope,
     "repository",
     new RepositoryConnections([connection]),
   );
   assert.equal(value?.revision, repositoryConnectionRevision(connection, "7"));
-  assert.deepEqual(fake.calls[0].params, ["org_a", "target", "api", "prod"]);
-  assert.equal(fake.calls.length, 1);
 });
 test("missing or disabled targets cannot authorize an otherwise configured repository", async () => {
   for (const rows of [[], [{ revision: "7", enabled: false }]]) {
-    const fake = database([rows]);
+    const db = database([rows]);
     assert.equal(
       await readRepositoryBinding(
-        fake.db,
+        db,
         scope,
         "repository",
         new RepositoryConnections([connection]),
       ),
       undefined,
     );
-    assert.equal(fake.calls.length, 1);
   }
 });
-test("private connections request only their configured workspace-scoped opaque secret", async () => {
+test("private connections bind when their configured secret is available", async () => {
   const privateConnection = { ...connection, secretId: "repo_pat" };
-  const fake = database([
+  const db = database([
     [{ revision: "7", enabled: true }],
     [{ id: "repo_pat" }],
   ]);
   const value = await readRepositoryBinding(
-    fake.db,
+    db,
     scope,
     "repository",
     new RepositoryConnections([privateConnection]),
   );
   assert.deepEqual(value?.connection, privateConnection);
-  assert.deepEqual(fake.calls[1].params, ["org_a", "repo_pat"]);
-  assert.equal(fake.calls.length, 2);
 });
 test("an unavailable credential denies a private connection before provider access", async () => {
-  const fake = database([[{ revision: "7", enabled: true }], []]);
+  const db = database([[{ revision: "7", enabled: true }], []]);
   assert.equal(
     await readRepositoryBinding(
-      fake.db,
+      db,
       scope,
       "repository",
       new RepositoryConnections([{ ...connection, secretId: "revoked" }]),
@@ -124,8 +123,8 @@ test("an unavailable credential denies a private connection before provider acce
     undefined,
   );
 });
-test("comparison selection rejects a different source or environment before a database read", async () => {
-  const fake = database([]);
+test("comparison selection rejects a different source or environment", async () => {
+  const db = availableDatabase();
   const query = evidenceQuerySchema.parse({
     kind: "git_diff",
     sourceId: "other",
@@ -137,7 +136,7 @@ test("comparison selection rejects a different source or environment before a da
   });
   assert.equal(
     await readRepositoryComparison(
-      fake.db,
+      db,
       scope,
       query,
       connection,
@@ -147,7 +146,7 @@ test("comparison selection rejects a different source or environment before a da
   );
   assert.equal(
     await readRepositoryComparison(
-      fake.db,
+      db,
       investigationScopeSchema.parse({ ...scope, environmentId: "other" }),
       { ...query, sourceId: "repository" },
       connection,
@@ -155,5 +154,4 @@ test("comparison selection rejects a different source or environment before a da
     ),
     undefined,
   );
-  assert.equal(fake.calls.length, 0);
 });

@@ -51,28 +51,23 @@ function setup() {
     usage: { modelCalls: 1, outputTokens: 1 },
     reviewable: false,
   };
-  const counts = { claim: 0, complete: 0, failed: 0, execute: 0 };
+  const candidates: RuleCandidateResult[] = [];
+  const failures: string[] = [];
   const port: RuleProposalExecutionPort = {
-    claim: async () => {
-      counts.claim++;
-      return claim;
-    },
+    claim: async () => claim,
     heartbeat: async () => true,
     prepare: async () => input,
-    complete: async () => {
-      counts.complete++;
+    complete: async (_claim, candidate) => {
+      candidates.push(candidate);
       return true;
     },
-    failed: async () => {
-      counts.failed++;
+    failed: async (failed) => {
+      failures.push(failed.proposalId);
       return true;
     },
   };
-  const execute: RuleProposalExecution = async () => {
-    counts.execute++;
-    return result;
-  };
-  return { claim, input, result, counts, port, execute };
+  const execute: RuleProposalExecution = async () => result;
+  return { claim, input, candidates, failures, result, port, execute };
 }
 test("a generated candidate is published once through the durable port", async () => {
   const f = setup();
@@ -85,12 +80,13 @@ test("a generated candidate is published once through the durable port", async (
     ),
     "published",
   );
-  assert.deepEqual(f.counts, { claim: 0, complete: 1, failed: 0, execute: 1 });
+  assert.deepEqual(f.candidates, [f.result]);
+  assert.deepEqual(f.failures, []);
 });
 test("a lost publication response is never followed by a failure write", async () => {
   const f = setup();
-  f.port.complete = async () => {
-    f.counts.complete++;
+  f.port.complete = async (_claim, candidate) => {
+    f.candidates.push(candidate);
     throw new Error("response lost after commit");
   };
   assert.equal(
@@ -102,8 +98,8 @@ test("a lost publication response is never followed by a failure write", async (
     ),
     "publication_unknown",
   );
-  assert.equal(f.counts.failed, 0);
-  assert.equal(f.counts.complete, 1);
+  assert.deepEqual(f.candidates, [f.result]);
+  assert.deepEqual(f.failures, []);
 });
 test("shutdown interrupts a non-cooperative model and leaves the claim reclaimable", async () => {
   const f = setup(),
@@ -116,8 +112,8 @@ test("shutdown interrupts a non-cooperative model and leaves the claim reclaimab
     await executeRuleProposalClaim(f.claim, f.port, execute, stop.signal),
     "stopped",
   );
-  assert.equal(f.counts.failed, 0);
-  assert.equal(f.counts.complete, 0);
+  assert.deepEqual(f.candidates, []);
+  assert.deepEqual(f.failures, []);
 });
 test("a model failure records a proposal failure without publishing", async () => {
   const f = setup();
@@ -132,10 +128,10 @@ test("a model failure records a proposal failure without publishing", async () =
     ),
     "failed",
   );
-  assert.equal(f.counts.failed, 1);
-  assert.equal(f.counts.complete, 0);
+  assert.deepEqual(f.failures, [f.claim.proposalId]);
+  assert.deepEqual(f.candidates, []);
 });
-test("missing preparation and wrong-scope inputs never reach the model", async () => {
+test("missing preparation and wrong-scope inputs never publish a candidate", async () => {
   const f = setup();
   f.port.prepare = async () => undefined;
   assert.equal(
@@ -169,16 +165,18 @@ test("missing preparation and wrong-scope inputs never reach the model", async (
     ),
     "failed",
   );
-  assert.equal(f.counts.execute, 0);
+  assert.deepEqual(f.candidates, []);
 });
-test("concurrent polls share one claim operation and only one model slot", async () => {
+test("concurrent polls take one proposal and leave the next one queued", async () => {
   const f = setup();
-  let release: (value: typeof f.claim) => void = () => {};
+  const queue = [f.claim, { ...f.claim, proposalId: "waiting" }];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   f.port.claim = async () => {
-    f.counts.claim++;
-    return new Promise((resolve) => {
-      release = resolve;
-    });
+    await gate;
+    return queue.shift();
   };
   const consumer = new RuleProposalConsumer(
     f.port,
@@ -191,18 +189,19 @@ test("concurrent polls share one claim operation and only one model slot", async
   );
   const a = consumer.tick(),
     b = consumer.tick();
-  assert.equal(a, b);
-  await Promise.resolve();
-  release(f.claim);
-  await a;
+  release();
+  await Promise.all([a, b]);
   assert.equal(consumer.active, 1);
   await consumer.tick();
-  assert.equal(f.counts.claim, 1);
+  assert.deepEqual(
+    queue.map((waiting) => waiting.proposalId),
+    ["waiting"],
+  );
   await consumer.stop();
   assert.equal(consumer.active, 0);
-  assert.equal(f.counts.failed, 0);
+  assert.deepEqual(f.failures, []);
 });
-test("a claim for another runtime is rejected before preparation", async () => {
+test("a claim for another runtime is rejected", async () => {
   const f = setup();
   f.port.claim = async () => ({ ...f.claim, runtimeId: "other" });
   let seen = "";
@@ -221,5 +220,5 @@ test("a claim for another runtime is rejected before preparation", async () => {
   await consumer.tick();
   await consumer.stop();
   assert.equal(seen, "claim_failed");
-  assert.equal(f.counts.execute, 0);
+  assert.deepEqual(f.candidates, []);
 });

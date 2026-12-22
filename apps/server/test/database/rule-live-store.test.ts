@@ -1,12 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import type { PoolClient } from "pg";
 import {
+  environmentSchema,
+  serviceSchema,
   workspaceIdSchema,
+  workspaceSchema,
   ruleLiveRecordSchema,
   ruleHistoryQuerySchema,
 } from "@bitsentry-escalator/features/contracts";
+import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresRuleLiveStore } from "../../src/platform/database/postgres-rule-live.store.js";
+import { postgresRulePolicyStore } from "../../src/platform/database/postgres-rule-policy.store.js";
+import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const scope = workspaceIdSchema.parse("rules-org"),
   at = "2026-10-07T00:01:00.000Z";
 function record() {
@@ -43,65 +50,24 @@ function record() {
     jobId: "job",
   });
 }
-function fixture(changeActivation = false) {
-  const calls: { sql: string; values: unknown[] }[] = [],
-    order: string[] = [];
-  let reads = 0;
+function fixture(replies: { data: unknown }[][]) {
   const db = {
-    query: async (sql: string, values: unknown[] = []) => {
-      calls.push({ sql, values });
-      order.push(sql.includes("FOR UPDATE OF r") ? "runtime-lock" : "sql");
-      if (sql.startsWith("SELECT r.data")) {
-        reads++;
-        return {
-          rows: [
-            {
-              data: {
-                ...record(),
-                generation: changeActivation && reads > 1 ? 2 : 1,
-              },
-            },
-          ],
-        };
-      }
-      return { rows: [], rowCount: 1 };
-    },
+    query: async () => ({ rows: replies.shift() ?? [] }),
   } as unknown as PoolClient;
-  const store = postgresRuleLiveStore(db, scope, {
-    lock: async () => {
-      order.push("policy-lock");
-    },
+  return postgresRuleLiveStore(db, scope, {
+    lock: async () => {},
     at: async () => ({ known: false, enabled: false, maintenance: false }),
   });
-  return { store, calls, order };
 }
-test("policy scope locks precede the runtime row and all lookups bind the tenant", async () => {
-  const f = fixture();
-  assert.equal((await f.store.lock("rule"))?.generation, 1);
-  assert.deepEqual(f.order, ["sql", "policy-lock", "runtime-lock"]);
-  assert.ok(
-    f.calls.every(
-      (call) => call.values[0] === scope && call.values[1] === "rule",
-    ),
-  );
-});
 test("activation changing between lookup and row lock is retried instead of evaluated", async () => {
-  const f = fixture(true);
-  await assert.rejects(f.store.lock("rule"), /activation changed/);
+  const store = fixture([
+    [{ data: record() }],
+    [{ data: { ...record(), generation: 2 } }],
+  ]);
+  await assert.rejects(store.lock("rule"), /activation changed/);
 });
-test("CAS writes bind both generation and expected revision and exclude retired rules", async () => {
-  const f = fixture(),
-    row = { ...record(), revision: 2 };
-  assert.equal(await f.store.save(row, 1), true);
-  const call = f.calls[0];
-  assert.deepEqual(call.values.slice(0, 4), [scope, "rule", 1, 2]);
-  assert.equal(call.values[7], 1);
-  assert.match(call.sql, /retired_at IS NULL/);
-  assert.match(call.sql, /\{state,workspaceId\}/);
-  assert.match(call.sql, /-'version'/);
-});
-test("missing retained stream fails on the same connection rather than fabricating coverage", async () => {
-  const f = fixture(),
+test("missing retained stream fails rather than fabricating coverage", async () => {
+  const store = fixture([]),
     query = ruleHistoryQuerySchema.parse({
       kind: "probe",
       streamId: "probe",
@@ -111,15 +77,81 @@ test("missing retained stream fails on the same connection rather than fabricati
       endAt: at,
       visibleAt: at,
     });
-  await assert.rejects(f.store.history(query), { code: "not_found" });
-  assert.deepEqual(f.calls[0].values, [
-    scope,
-    "probe",
-    "api",
-    "prod",
-    query.startAt,
-    at,
-    at,
-  ]);
-  assert.equal(f.calls.length, 1);
+  await assert.rejects(store.history(query), { code: "not_found" });
 });
+test(
+  "a late evaluation never overwrites newer, reactivated or retired rule state",
+  {
+    skip: testDatabaseConfigured()
+      ? false
+      : "No disposable PostgreSQL test database configured",
+  },
+  async () => {
+    const database = await postgresFixture(
+      await readMigrations(resolve("migrations")),
+    );
+    const save = (row: ReturnType<typeof record>, expected: number) =>
+      database.repository.withConnection(scope, (_tx, db) =>
+        postgresRuleLiveStore(
+          db,
+          scope,
+          postgresRulePolicyStore(db, scope),
+        ).save(row, expected),
+      );
+    try {
+      const { version, ...first } = record();
+      const { workspaceId: _, ...definition } = version.definition;
+      const dates = { createdAt: at, updatedAt: at };
+      await database.repository.withConnection(scope, async (tx, db) => {
+        await tx.workspace.insert(
+          workspaceSchema.parse({ id: scope, name: "Rules", ...dates }),
+        );
+        await tx.services.insert(
+          serviceSchema.parse({
+            id: "api",
+            workspaceId: scope,
+            name: "API",
+            key: "api",
+            owningTeam: "Platform",
+            enabled: true,
+            ...dates,
+          }),
+        );
+        await tx.environments.insert(
+          environmentSchema.parse({
+            id: "prod",
+            workspaceId: scope,
+            name: "Production",
+            key: "production",
+            isProduction: true,
+            ...dates,
+          }),
+        );
+        await db.query(
+          "INSERT INTO escalator_rule_version(workspace_id,rule_id,revision,service_id,environment_id,definition) VALUES($1,'rule',1,'api','prod',$2::jsonb)",
+          [scope, JSON.stringify(definition)],
+        );
+        await db.query(
+          "INSERT INTO escalator_rule_runtime(workspace_id,rule_id,rule_revision,generation,revision,service_id,environment_id,due_at,data) VALUES($1,'rule',1,1,1,'api','prod',$2::timestamptz,$3::jsonb)",
+          [scope, at, JSON.stringify(first)],
+        );
+      });
+
+      assert.equal(await save({ ...record(), revision: 2 }, 1), true);
+      assert.equal(await save({ ...record(), revision: 2 }, 1), false);
+      assert.equal(
+        await save({ ...record(), generation: 2, revision: 3 }, 2),
+        false,
+      );
+      await database.repository.withConnection(scope, (_tx, db) =>
+        db.query(
+          "UPDATE escalator_rule_runtime SET retired_at=now(),revision=3,data=jsonb_set(data,'{revision}','3') WHERE workspace_id=$1 AND rule_id='rule'",
+          [scope],
+        ),
+      );
+      assert.equal(await save({ ...record(), revision: 4 }, 3), false);
+    } finally {
+      await database.dispose();
+    }
+  },
+);

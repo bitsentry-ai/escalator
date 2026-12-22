@@ -170,7 +170,6 @@ test("Grafana uses only its fixed datasource proxy and encoded read-only range q
   );
 });
 test("metrics credentials are claim-bound, require TLS, and never enter results or retained headers", async () => {
-  let claims = 0;
   const seen: ProbeRequest[] = [];
   const reader = new PrometheusMetricsReader(
     {
@@ -182,7 +181,6 @@ test("metrics credentials are claim-bound, require TLS, and never enter results 
     },
     {
       withSecret: async (request, consume) => {
-        claims++;
         assert.equal(request.workspaceId, "org_one");
         assert.equal(request.workId, "metrics-job");
         assert.equal(request.secretId, "secret");
@@ -199,7 +197,6 @@ test("metrics credentials are claim-bound, require TLS, and never enter results 
     connection: { ...config.connection, authSecretId: "secret" },
   };
   const result = await reader.read(authenticated, range, use());
-  assert.equal(claims, 1);
   assert.equal(seen.length, 2);
   assert.ok(seen.every((r) => r.headers.authorization === undefined));
   assert.equal(JSON.stringify(result).includes("private-token"), false);
@@ -217,7 +214,7 @@ test("metrics credentials are claim-bound, require TLS, and never enter results 
     ),
     { message: "destination_denied" },
   );
-  assert.equal(claims, 1);
+  assert.equal(seen.length, 2);
 });
 test("provider errors and cancellation are static and never become empty healthy results", async () => {
   const failure = new PrometheusMetricsReader({

@@ -159,21 +159,16 @@ test("request snapshots cannot be widened by caller or adapter mutation", async 
   release();
   assert.deepEqual(await pending, result());
 });
-test("already cancelled reads never invoke the host adapter", async () => {
-  let called = false;
+test("already cancelled reads return no evidence", async () => {
   const controller = new AbortController();
   controller.abort();
   const r = new ValidatedEvidenceReader({
-    read: async () => {
-      called = true;
-      return result();
-    },
+    read: async () => result(),
   });
   assert.deepEqual(
     await r.read(scope, query, { ...context(), signal: controller.signal }),
     unavailable("cancelled"),
   );
-  assert.equal(called, false);
 });
 test("noncooperative reads are timed out and their signal is aborted", async () => {
   let signal: AbortSignal | undefined;

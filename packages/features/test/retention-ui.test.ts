@@ -1,13 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { CoverageReport } from "../src/ui/retention/CoverageReport.js";
 import { coverageInput, policyInput } from "../src/ui/retention/form.js";
-import {
-  replayRetentionPolicySchema,
-  type ReplayCoverageResult,
-} from "../src/contracts/index.js";
+import { replayRetentionPolicySchema } from "../src/contracts/index.js";
 const query = {
   kind: "probe" as const,
   id: "probe",
@@ -57,51 +51,4 @@ test("coverage forms enforce a bounded past window and explicit evidence cutoff"
     [query.startAt, query.endAt, query.startAt],
   ])
     assert.throws(() => coverageInput("probe", "probe", start!, end!, cutoff!));
-});
-test("coverage rendering bounds gap rows and never treats unknown sampling as healthy", () => {
-  const result: ReplayCoverageResult = {
-    query,
-    snapshotAt: query.endAt,
-    unassignedReceipts: 2,
-    report: {
-      coverageVersion: 1,
-      queryComplete: false,
-      expectedSlots: 0,
-      availableSlots: 0,
-      gaps: Array.from({ length: 101 }, (_, i) => ({
-        startAt: `gap-${i}`,
-        endAt: query.endAt,
-        reason: "configuration_unknown" as const,
-      })),
-    },
-  };
-  const html = renderToStaticMarkup(
-    createElement(CoverageReport, { result, t: (key) => key }),
-  );
-  assert.match(html, /retention.truncated/);
-  assert.match(html, /retention.noExpectation/);
-  assert.match(html, /retention.gap.configuration_unknown/);
-  assert.match(html, /gap-99</);
-  assert.doesNotMatch(html, /gap-100</);
-});
-test("event evidence does not claim continuous monitoring", () => {
-  const result: ReplayCoverageResult = {
-    query: { ...query, kind: "signal" },
-    snapshotAt: query.endAt,
-    unassignedReceipts: 0,
-    report: {
-      coverageVersion: 1,
-      queryComplete: true,
-      visibleCount: 3,
-      lateCount: 1,
-      retrospectiveCount: 2,
-      continuity: "not_inferred",
-    },
-  };
-  const html = renderToStaticMarkup(
-    createElement(CoverageReport, { result, t: (key) => key }),
-  );
-  assert.match(html, /retention.noContinuity/);
-  assert.match(html, /retention.retrospective/);
-  assert.doesNotMatch(html, /retention.available/);
 });

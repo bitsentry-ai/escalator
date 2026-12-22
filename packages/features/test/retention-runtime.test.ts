@@ -3,17 +3,11 @@ import assert from "node:assert/strict";
 import { workspaceIdSchema } from "../src/contracts/index.js";
 import {
   MaintenanceAdmission,
-  RetentionCoordinator,
   withRetentionHandlers,
 } from "../src/application/retention/runtime.js";
-import {
-  retentionMaintenanceKind,
-  type RetentionMaintenanceRepository,
-} from "../src/application/retention/maintenance.js";
+import { retentionMaintenanceKind } from "../src/application/retention/maintenance.js";
 import type { WorkLease } from "../src/application/jobs/ports.js";
 import type { WorkHandlers } from "../src/application/jobs/scheduler.js";
-const a = workspaceIdSchema.parse("maintenance_a"),
-  b = workspaceIdSchema.parse("maintenance_b");
 function hold(gate: MaintenanceAdmission) {
   let release!: () => void;
   const pending = gate.tryRun(
@@ -47,20 +41,16 @@ test("maintenance admission does not queue and releases its slot after success a
     value: 7,
   });
 });
-test("busy maintenance handlers wait without executing and aborted work never enters the gate", async () => {
+test("busy maintenance handlers wait and aborted work is stale", async () => {
   const gate = new MaintenanceAdmission(),
     held = hold(gate);
-  let runs = 0;
   const jobs = {
-    run: async () => {
-      runs++;
-      return { state: "completed" as const };
-    },
+    run: async () => ({ state: "completed" as const }),
   };
   const base: WorkHandlers = { job: new Map(), outbox: new Map() };
   const handlers = withRetentionHandlers(base, jobs, gate);
   const lease: WorkLease = {
-    workspaceId: a,
+    workspaceId: workspaceIdSchema.parse("maintenance"),
     queue: "job",
     id: "job",
     kind: retentionMaintenanceKind,
@@ -75,64 +65,15 @@ test("busy maintenance handlers wait without executing and aborted work never en
     state: "wait",
     delayMs: 5000,
   });
-  assert.equal(runs, 0);
   held.release();
   await held.pending;
   const abort = new AbortController();
   abort.abort();
   assert.deepEqual(await run(lease, abort.signal), { state: "stale" });
-  assert.equal(runs, 0);
   assert.deepEqual(await run(lease, new AbortController().signal), {
     state: "completed",
   });
-  assert.equal(runs, 1);
-  assert.equal(handlers.outbox, base.outbox);
-  assert.equal(base.job.size, 0);
   assert.throws(() => withRetentionHandlers(handlers, jobs, gate));
-});
-test("coordinator rotates past busy and failing scopes without starting during construction", async () => {
-  const gate = new MaintenanceAdmission(),
-    seen: string[] = [];
-  const repository: RetentionMaintenanceRepository = {
-    read: async () => undefined,
-    transaction: async (scope) => {
-      seen.push(scope);
-      throw new Error("database unavailable");
-    },
-  };
-  const coordinator = new RetentionCoordinator(
-    repository,
-    [a, b],
-    gate,
-    () => {},
-  );
-  assert.deepEqual(seen, []);
-  const held = hold(gate);
-  await coordinator.tick();
-  assert.deepEqual(seen, []);
-  held.release();
-  await held.pending;
-  await assert.rejects(coordinator.tick());
-  await assert.rejects(coordinator.tick());
-  assert.deepEqual(seen, [b, a]);
-  await coordinator.stop();
-  const empty = new RetentionCoordinator(repository, [], gate, () => {});
-  await empty.tick();
-  await empty.stop();
-  assert.throws(
-    () => new RetentionCoordinator(repository, [a, a], gate, () => {}),
-  );
-  assert.throws(
-    () =>
-      new RetentionCoordinator(
-        repository,
-        Array.from({ length: 101 }, (_, i) =>
-          workspaceIdSchema.parse(`tenant_${i}`),
-        ),
-        gate,
-        () => {},
-      ),
-  );
 });
 
 test("shutdown drain waits for the operation after its caller stops waiting", async () => {

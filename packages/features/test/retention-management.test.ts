@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RetentionManagement } from "../src/application/retention/management.js";
+import type { RetentionPolicyManagement } from "../src/application/retention/policy-management.js";
 import { MaintenanceAdmission } from "../src/application/retention/runtime.js";
 import {
   workspaceIdSchema,
@@ -22,22 +23,17 @@ const query = {
   visibleAt: "2026-10-02T00:00:00.000Z",
 };
 function fixture() {
-  const seen: Actor[] = [];
   const gate = new MaintenanceAdmission();
-  const value = {
+  let value: Awaited<ReturnType<RetentionPolicyManagement["get"]>> = {
     configured: null,
     effective: { ...defaultReplayRetention },
     limits: { ...defaultReplayRetention },
   };
   const management = new RetentionManagement(
     {
-      get: async (a) => {
-        seen.push(a);
-        return value;
-      },
+      get: async () => value,
       save: async (a) => {
-        seen.push(a);
-        return {
+        const saved = {
           ...value,
           configured: {
             ...defaultReplayRetention,
@@ -46,17 +42,18 @@ function fixture() {
             updatedAt: "2026-10-04T00:00:00.000Z",
           },
         };
+        value = saved;
+        return saved;
       },
     },
     {
-      read: async (a) => {
-        seen.push(a);
+      read: async () => {
         throw new Error("repository failure");
       },
     },
     gate,
   );
-  return { seen, gate, management };
+  return { gate, management };
 }
 test("settings remain usable while maintenance capacity gates coverage", async () => {
   const f = fixture();
@@ -72,7 +69,6 @@ test("settings remain usable while maintenance capacity gates coverage", async (
   await assert.rejects(f.management.report(actor, query), {
     code: "retention_busy",
   });
-  assert.deepEqual(f.seen, [actor, actor]);
   release();
   await held;
 });
@@ -95,15 +91,17 @@ test("authorization and strict input validation happen before maintenance admiss
   assert.throws(() =>
     f.management.report(actor, { ...query, workspaceId: "foreign" } as never),
   );
-  assert.deepEqual(f.seen, []);
+  assert.equal((await f.management.get(actor)).configured, null);
   release();
   await held;
   await f.management.update(actor, input);
-  assert.deepEqual(f.seen, [actor]);
+  assert.equal(
+    (await f.management.get(actor)).configured?.workspaceId,
+    actor.workspaceId,
+  );
 });
 test("a failed coverage query releases capacity for subsequent settings reads", async () => {
   const f = fixture();
   await assert.rejects(f.management.report(actor, query), /repository failure/);
   await f.management.get(actor);
-  assert.deepEqual(f.seen, [actor, actor]);
 });

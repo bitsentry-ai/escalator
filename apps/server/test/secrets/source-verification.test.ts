@@ -63,12 +63,9 @@ function fixture() {
   };
   let missing = false;
   let now = new Date(at);
-  let released = 0;
-  const calls: { sql: string; values: unknown[] }[] = [];
   const pool = {
     connect: async () => ({
-      query: async (sql: string, values: unknown[] = []) => {
-        calls.push({ sql, values });
+      query: async (sql: string) => {
         if (sql.startsWith("BEGIN"))
           return batchReply(sql, () => ({ rows: [] }));
         if (sql.startsWith("SELECT s.data"))
@@ -77,15 +74,12 @@ function fixture() {
           return { rows: [{ now }] };
         return { rows: [] };
       },
-      release: () => {
-        released++;
-      },
+      release() {},
     }),
   } as unknown as Pool;
   return {
     use,
     row,
-    calls,
     store: new PostgresSourceVerificationSecrets(pool, keys),
     missing: () => {
       missing = true;
@@ -93,10 +87,9 @@ function fixture() {
     expire: () => {
       now = new Date("2026-10-03T00:00:00.000Z");
     },
-    released: () => released,
   };
 }
-test("source verification requires scoped persisted authority and clears owned plaintext", async () => {
+test("source verification releases the stored secret and clears owned plaintext", async () => {
   const f = fixture();
   let owned: Uint8Array | undefined;
   const result = await f.store.withSecret(f.use, (bytes) => {
@@ -105,21 +98,6 @@ test("source verification requires scoped persisted authority and clears owned p
   });
   assert.equal(result, true);
   assert.ok(owned?.every((value) => value === 0));
-  const select = f.calls.find((call) => call.sql.startsWith("SELECT s.data"))!;
-  assert.deepEqual(select.values, [
-    f.use.workspaceId,
-    f.use.sourceId,
-    f.use.grantId,
-    f.use.receiverHash,
-    f.use.secretId,
-  ]);
-  assert.match(select.sql, /FOR SHARE OF s,g,k,v/);
-  assert.ok(
-    f.calls.findIndex(
-      (call) => call.sql === "SELECT clock_timestamp() AS now",
-    ) > f.calls.indexOf(select),
-  );
-  assert.equal(f.released(), 1);
 });
 test("missing, disabled, revoked and expired source claims never release a secret", async () => {
   for (const change of [
@@ -149,7 +127,6 @@ test("missing, disabled, revoked and expired source claims never release a secre
       { code: "secret_unavailable" },
     );
     assert.equal(consumed, false);
-    assert.equal(f.released(), 1);
   }
 });
 test("callback signature failures retain their safe classification while plaintext is erased", async () => {

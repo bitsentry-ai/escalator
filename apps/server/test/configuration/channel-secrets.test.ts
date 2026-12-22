@@ -5,7 +5,6 @@ import { channelSecretsRouter } from "../../src/features/configuration/channel-s
 import { routerContext, sessionActor } from "../trpc/router-context.js";
 function fixture(role: Role = "administrator", fail = false) {
   let bytes: Uint8Array | undefined;
-  let calls = 0;
   const context = routerContext(
     {
       secretWriter: {
@@ -21,7 +20,6 @@ function fixture(role: Role = "administrator", fail = false) {
           });
           assert.equal(channel, "webhook");
           bytes = value;
-          calls++;
           if (fail) throw new Error("storage unavailable");
           return { workspaceId: "local", id: "opaque", name };
         },
@@ -36,7 +34,6 @@ function fixture(role: Role = "administrator", fail = false) {
   return {
     caller: channelSecretsRouter.createCaller(context),
     bytes: () => bytes,
-    calls: () => calls,
   };
 }
 const input = {
@@ -62,7 +59,7 @@ test("credential settings reject non-administrators and non-HTTPS webhook destin
   const viewer = fixture("viewer");
   await assert.rejects(viewer.caller.create(input), { code: "FORBIDDEN" });
   await assert.rejects(viewer.caller.list({}), { code: "FORBIDDEN" });
-  assert.equal(viewer.calls(), 0);
+  assert.equal(viewer.bytes(), undefined);
   const admin = fixture();
   await assert.rejects(
     admin.caller.create({
@@ -71,7 +68,7 @@ test("credential settings reject non-administrators and non-HTTPS webhook destin
     }),
     { code: "BAD_REQUEST" },
   );
-  assert.equal(admin.calls(), 0);
+  assert.equal(admin.bytes(), undefined);
 });
 
 test("failed credential writes still clear their owned buffer", async () => {

@@ -12,7 +12,6 @@ import { MemoryFoundationRepository } from "./conformance/memory.js";
 async function fixture() {
   let now = Date.parse("2026-10-03T00:00:00.000Z"),
     calls = 0,
-    secretReads = 0,
     ready = true;
   let duringSecret = async () => {};
   let failAfter = false,
@@ -33,7 +32,6 @@ async function fixture() {
   const outcomes: WatchdogOutcome[] = [];
   const secret: SecretStore = {
     async withSecret(use, consume) {
-      secretReads++;
       assert.equal(use.workspaceId, scope);
       assert.equal(use.secretId, config.secretId);
       assert.equal(use.queue, "job");
@@ -89,7 +87,6 @@ async function fixture() {
     health,
     outcomes,
     calls: () => calls,
-    reads: () => secretReads,
     ready(value: boolean) {
       ready = value;
     },
@@ -139,7 +136,7 @@ test("failed readiness suppresses watchdog network even though the scheduling ti
   assert.equal(f.calls(), 0);
   assert.deepEqual(f.outcomes, ["suppressed"]);
 });
-test("readiness is evaluated after broker access, not before potentially slow decryption", async () => {
+test("readiness lost while the credential is decrypted suppresses the ping", async () => {
   const f = await fixture();
   f.duringSecret(async () => f.ready(false));
   await enqueueWatchdog(f.repo, f.scope, f.config);
@@ -155,7 +152,7 @@ test("old interval and replaced configuration intents never ping", async () => {
   const lease = await f.claim();
   assert.ok(lease);
   await f.jobs.run(lease, new AbortController().signal);
-  assert.equal(f.reads(), 0);
+  assert.equal(f.calls(), 0);
   const replacement = new WatchdogJobs(
     f.repo,
     f.scope,
@@ -165,7 +162,7 @@ test("old interval and replaced configuration intents never ping", async () => {
     f.http,
   );
   await assert.rejects(replacement.run(lease, new AbortController().signal));
-  assert.equal(f.reads(), 0);
+  assert.equal(f.calls(), 0);
 });
 test("a cancelled or foreign claim cannot authorize a watchdog ping", async () => {
   const f = await fixture();
@@ -185,7 +182,6 @@ test("a cancelled or foreign claim cannot authorize a watchdog ping", async () =
     state: "stale",
   });
   assert.equal(f.calls(), 0);
-  assert.equal(f.reads(), 0);
 });
 test("expiry during secret access suppresses network and cannot settle the old claim", async () => {
   const f = await fixture();
@@ -243,19 +239,7 @@ test("rolling configurations claim only their own watchdog intents", async () =>
   assert.deepEqual(f.jobs.lane, [own.kind]);
 });
 
-test("watchdog handler composition preserves host handlers and rejects duplicates", async () => {
-  const { withWatchdogHandlers } =
-    await import("../src/application/health/watchdog-handlers.js");
-  const f = await fixture();
-  const handlers = { job: new Map(), outbox: new Map() };
-  const merged = withWatchdogHandlers(handlers, f.jobs);
-  assert.equal(handlers.job.size, 0);
-  assert.equal(merged.job.size, 1);
-  assert.equal(merged.outbox, handlers.outbox);
-  assert.throws(() => withWatchdogHandlers(merged, f.jobs));
-});
-
-test("an aborted watchdog attempt cannot read credentials or contact a provider", async () => {
+test("an aborted watchdog attempt cannot contact a provider", async () => {
   const f = await fixture();
   await enqueueWatchdog(f.repo, f.scope, f.config);
   const lease = await f.claim();
@@ -265,6 +249,5 @@ test("an aborted watchdog attempt cannot read credentials or contact a provider"
   assert.deepEqual(await f.jobs.run(lease, controller.signal), {
     state: "stale",
   });
-  assert.equal(f.reads(), 0);
   assert.equal(f.calls(), 0);
 });

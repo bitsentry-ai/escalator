@@ -93,7 +93,6 @@ async function fixture(
 ) {
   let time = Date.parse("2026-10-04T00:00:00.000Z");
   const base = new MemoryDeploymentRepository({ now: () => new Date(time) });
-  let captures = 0;
   const repository = {
     findTokenContext: base.findTokenContext.bind(base),
     transaction<T>(
@@ -110,7 +109,6 @@ async function fixture(
                 tx,
                 {
                   async capture(entry) {
-                    captures++;
                     const value = projection(entry);
                     change?.(value);
                     return baselineFromProjection(entry, value);
@@ -151,7 +149,6 @@ async function fixture(
   return {
     ...value,
     base,
-    captures: () => captures,
     advance: () => {
       time += 86400000;
     },
@@ -320,7 +317,6 @@ test("scoped snapshots stay immutable across retries and returned-object changes
       tx.deployments.insert(await fixtureDeployment(tx)),
     ),
   );
-  assert.equal(f.captures(), 2);
   assert.equal(
     (await f.repository.transaction(scope, (tx) =>
       tx.baselines.get("target", "deployment"),

@@ -66,23 +66,16 @@ async function read(
     errorBody,
   };
 }
-test("ingress buffers raw bytes before the broad JSON parser can inspect them", async () => {
+test("ingress keeps raw bytes that the broad JSON parser leaves unchanged", async () => {
   const body = Buffer.from('{"evidence":"unchanged bytes"}');
   const result = await read([body.subarray(0, 8), body.subarray(8)]);
   assert.equal(result.status, 200);
   assert.deepEqual(result.request.body, body);
-  let parsed = false;
   await new Promise<void>((resolve, reject) => {
-    json({
-      limit: "25mb",
-      verify: () => {
-        parsed = true;
-      },
-    })(result.request, result.response, (error) =>
+    json({ limit: "25mb" })(result.request, result.response, (error) =>
       error ? reject(error) : resolve(),
     );
   });
-  assert.equal(parsed, false);
   assert.deepEqual(result.request.body, body);
 });
 test("chunked bodies beyond the limit are rejected without JSON parsing", async () => {

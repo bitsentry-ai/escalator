@@ -344,7 +344,7 @@ test("capacity rejection records a skipped application without changing the prob
   );
   assert.equal(receipt?.decision, "capacity_limited");
 });
-test("cadence coordinator fans out in replay-safe batches of at most eight", async () => {
+test("a replayed cadence coordinator queues every probe exactly once", async () => {
   const f = await fixture();
   const ids = ["probe", ...Array.from({ length: 16 }, (_, i) => `probe-${i}`)];
   for (const id of ids.slice(1)) await extraProbe(f, id);
@@ -384,16 +384,20 @@ test("cadence coordinator fans out in replay-safe batches of at most eight", asy
     return tx.watches.initialize(entry.targetId, entry.deployment.id);
   });
   await queue(f, watch);
-  const counts: number[] = [],
-    seen = new Set<string>();
-  for (const offset of [0, 8, 16]) {
-    const batch = await claim(f, "deployment.watch-cadence");
-    assert.equal(batch.payload.offset ?? 0, offset);
+  const queued: string[] = [];
+  for (;;) {
+    const batch = await f.repo.work.claim({
+      workspaceId: scope,
+      queue: "job",
+      kinds: ["deployment.watch-cadence"],
+      token: randomUUID(),
+      leaseMs: 60000,
+    });
+    if (!batch) break;
     const coordinator = new WatchCadenceCoordinator(f.repo);
     const result = await coordinator.run(batch);
     await coordinator.run(batch);
     assert.ok(await f.repo.work.settle(batch, result));
-    let count = 0;
     for (;;) {
       const child = await f.repo.work.claim({
         workspaceId: scope,
@@ -403,24 +407,10 @@ test("cadence coordinator fans out in replay-safe batches of at most eight", asy
         leaseMs: 60000,
       });
       if (!child) break;
-      assert.equal(seen.has(String(child.payload.probeId)), false);
-      seen.add(String(child.payload.probeId));
-      count++;
+      queued.push(String(child.payload.probeId));
     }
-    counts.push(count);
   }
-  assert.deepEqual(counts, [8, 8, 1]);
-  assert.equal(seen.size, 17);
-  assert.equal(
-    await f.repo.work.claim({
-      workspaceId: scope,
-      queue: "job",
-      kinds: ["deployment.watch-cadence"],
-      token: randomUUID(),
-      leaseMs: 60000,
-    }),
-    undefined,
-  );
+  assert.deepEqual(queued.sort(), ids.sort());
 });
 
 test("overlap cannot extend faster cadence after configured capacity is reduced", async () => {

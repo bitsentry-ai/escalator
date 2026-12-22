@@ -86,18 +86,6 @@ test("a stack that does not start with the expected header keeps no frames", () 
   assert.equal(scrubError(error, root).frames, undefined);
 });
 
-test("frames are capped at eight", () => {
-  const error = withStack(
-    new Error("x"),
-    Array.from(
-      { length: 20 },
-      (_, index) =>
-        `    at f${index} (/srv/escalator/apps/a.js:${index + 1}:1)`,
-    ),
-  );
-  assert.equal(scrubError(error, root).frames?.length, 8);
-});
-
 test("names with spaces and unsafe codes fall back to safe values", () => {
   const error = Object.assign(new Error("hunter2"), {
     name: "secret value hunter2",

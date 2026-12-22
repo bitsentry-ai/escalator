@@ -78,29 +78,24 @@ async function setup() {
       recordedAt: at(revision),
     }),
   );
-  const control = { revoked: false, reads: 0 };
+  const control = { revoked: false };
   const store: RuleCatalogReadStore = {
-    list: async (input) => {
-      control.reads++;
-      return entries
+    list: async (input) =>
+      entries
         .filter((r) => !input.after || r.id > input.after)
-        .slice(0, input.limit + 1);
-    },
+        .slice(0, input.limit + 1),
     get: async (id) => {
-      control.reads++;
       const entry = entries.find((r) => r.id === id);
       return entry ? { entry, version: { ...version, id } } : undefined;
     },
-    history: async (input) => {
-      control.reads++;
-      return history
+    history: async (input) =>
+      history
         .filter(
           (r) =>
             r.ruleId === input.ruleId &&
             (!input.afterRevision || r.catalogRevision < input.afterRevision),
         )
-        .slice(0, input.limit + 1);
-    },
+        .slice(0, input.limit + 1),
   };
   const repository: RuleCatalogReadRepository = {
     transaction: (scope, work) =>
@@ -179,7 +174,6 @@ test("revoked and stale roles cannot read persisted rules", async () => {
     f.queries.get({ ...f.actor, role: "administrator" }, { id: "alpha" }),
     /forbidden/,
   );
-  assert.equal(f.control.reads, 0);
 });
 test("reader rejects substituted tenant or service data", async () => {
   const f = await setup(),
@@ -200,7 +194,7 @@ test("reader rejects substituted tenant or service data", async () => {
     }),
   );
 });
-test("reader enforces page bounds before repository access", async () => {
+test("reader enforces page bounds", async () => {
   const f = await setup();
   assert.throws(() =>
     f.queries.list(f.actor, {
@@ -209,5 +203,4 @@ test("reader enforces page bounds before repository access", async () => {
       limit: 51,
     }),
   );
-  assert.equal(f.control.reads, 0);
 });

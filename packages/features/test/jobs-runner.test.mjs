@@ -27,19 +27,20 @@ const lease = {
   leaseExpiresAt: "2026-09-19T00:00:05.000Z",
 };
 function fixture(handler, patch = {}, currentLease = lease) {
-  const calls = [];
+  const settled = [];
   const store = {
-    claim: async (request) => {
-      calls.push(["committed-claim", request]);
-      return currentLease;
-    },
+    claim: async ({ queue, kinds }) =>
+      queue === currentLease.queue && kinds.includes(currentLease.kind)
+        ? currentLease
+        : undefined,
     settle: async (claimed, result) => {
-      calls.push(["settle", claimed, result]);
+      if (claimed.token !== currentLease.token) return false;
+      settled.push(result);
       return true;
     },
   };
   return {
-    calls,
+    settled,
     store,
     runner: new DurableWorkRunner(
       store,
@@ -48,26 +49,27 @@ function fixture(handler, patch = {}, currentLease = lease) {
     ),
   };
 }
-test("handler runs only after the claim returns and success settles its exact lease", async () => {
-  const f = fixture(async (claimed) => {
-    assert.equal(f.calls[0][0], "committed-claim");
-    assert.equal(claimed, lease);
-    return {
+test("a successful handler settles its claimed work with the provider receipt", async () => {
+  const f = fixture(async ({ id }) => ({
+    state: "completed",
+    outcome: "accepted",
+    receipt: `receipt-for-${id}`,
+  }));
+  assert.equal(await f.runner.runOne("org_fixture", "outbox"), "completed");
+  assert.deepEqual(f.settled, [
+    {
       state: "completed",
       outcome: "accepted",
-      receipt: "provider-reference",
-    };
-  });
-  assert.equal(await f.runner.runOne("org_fixture", "outbox"), "completed");
-  assert.equal(f.calls[1][1], lease);
-  assert.deepEqual(f.calls[0][1].kinds, ["send"]);
+      receipt: "receipt-for-work_1",
+    },
+  ]);
 });
 test("provider failure records uncertainty and bounded retry without persisting raw errors", async () => {
   const f = fixture(async () => {
     throw new Error("private-provider-error");
   });
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "retry");
-  assert.deepEqual(f.calls[1][2], {
+  assert.deepEqual(f.settled[0], {
     state: "retry",
     delayMs: 750,
     outcome: "unknown",
@@ -82,7 +84,7 @@ test("last allowed attempt fails without another retry", async () => {
     { ...lease, attempt: 3 },
   );
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "failed");
-  assert.deepEqual(f.calls[1][2], { state: "failed", outcome: "unknown" });
+  assert.deepEqual(f.settled[0], { state: "failed", outcome: "unknown" });
 });
 test("self-rescheduling jobs re-arm instead of failing after exhausted attempts", async () => {
   const handler = async () => {
@@ -90,12 +92,12 @@ test("self-rescheduling jobs re-arm instead of failing after exhausted attempts"
   };
   for (const attempt of [3, 4]) {
     const claimed = { ...lease, queue: "job", kind: "probe.execute", attempt };
-    const calls = [];
+    const settled = [];
     const runner = new DurableWorkRunner(
       {
         claim: async () => claimed,
         settle: async (_lease, result) => {
-          calls.push(result);
+          settled.push(result);
           return true;
         },
       },
@@ -103,7 +105,7 @@ test("self-rescheduling jobs re-arm instead of failing after exhausted attempts"
       options,
     );
     assert.equal(await runner.runOne("org_fixture", "job"), "wait");
-    assert.deepEqual(calls, [{ state: "wait", delayMs: 60000 }]);
+    assert.deepEqual(settled, [{ state: "wait", delayMs: 60000 }]);
   }
 });
 test("timeout aborts the attempt and late handler completion does not settle twice", async () => {
@@ -122,9 +124,11 @@ test("timeout aborts the attempt and late handler completion does not settle twi
   assert.equal(signal.aborted, true);
   finish({ state: "completed", outcome: "accepted" });
   await setImmediate();
-  assert.equal(f.calls.filter(([name]) => name === "settle").length, 1);
+  assert.deepEqual(f.settled, [
+    { state: "retry", delayMs: 750, outcome: "unknown" },
+  ]);
 });
-test("stale settlement is reported and an empty queue never invokes a handler", async () => {
+test("stale settlement is reported and an empty queue is idle", async () => {
   const f = fixture(async () => ({ state: "completed", outcome: "accepted" }));
   f.store.settle = async () => false;
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "stale");
@@ -145,7 +149,7 @@ test("retry jitter stays bounded and invalid runner timing is rejected", () => {
 test("a handler registered for the outbox cannot consume the job queue", async () => {
   const f = fixture(async () => ({ state: "completed", outcome: "accepted" }));
   assert.equal(await f.runner.runOne("org_fixture", "job"), "idle");
-  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.settled, []);
 });
 
 test("repeated process crashes exhaust the attempt budget before further I/O", async () => {
@@ -160,13 +164,13 @@ test("repeated process crashes exhaust the attempt budget before further I/O", a
   );
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "failed");
   assert.equal(invoked, false);
-  assert.deepEqual(f.calls[1][2], { state: "failed", outcome: "unknown" });
+  assert.deepEqual(f.settled[0], { state: "failed", outcome: "unknown" });
 });
 
 test("duplicate handler can decline settlement without revoking the active send", async () => {
   const f = fixture(async () => ({ state: "stale" }));
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "stale");
-  assert.equal(f.calls.filter(([name]) => name === "settle").length, 0);
+  assert.deepEqual(f.settled, []);
 });
 test("an explicit retry preserves its deadline and provider outcome", async () => {
   const f = fixture(async () => ({
@@ -175,7 +179,7 @@ test("an explicit retry preserves its deadline and provider outcome", async () =
     outcome: "rejected",
   }));
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "retry");
-  assert.deepEqual(f.calls[1][2], {
+  assert.deepEqual(f.settled[0], {
     state: "retry",
     delayMs: 5000,
     outcome: "rejected",
@@ -188,16 +192,16 @@ test("an explicit retry cannot exceed the runner attempt budget", async () => {
     { ...lease, attempt: 3 },
   );
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "failed");
-  assert.deepEqual(f.calls[1][2], { state: "failed", outcome: "rejected" });
+  assert.deepEqual(f.settled[0], { state: "failed", outcome: "rejected" });
 });
 
 test("normal pending poll waits do not consume the failure budget", async () => {
-  const calls = [];
+  const settled = [];
   const runner = new DurableWorkRunner(
     {
       claim: async () => ({ ...lease, queue: "job", kind: "poll", attempt: 3 }),
       settle: async (_lease, result) => {
-        calls.push(result);
+        settled.push(result);
         return true;
       },
     },
@@ -208,16 +212,16 @@ test("normal pending poll waits do not consume the failure budget", async () => 
     options,
   );
   assert.equal(await runner.runOne("org_fixture", "job"), "wait");
-  assert.deepEqual(calls, [{ state: "wait", delayMs: 5000 }]);
+  assert.deepEqual(settled, [{ state: "wait", delayMs: 5000 }]);
 });
 
 test("an outbox result without an outcome settles as unknown instead of redelivering the side effect", async () => {
   const f = fixture(async () => ({ state: "completed" }));
   f.store.settle = async (claimed, result) => {
     validateWorkResult(claimed, result);
-    f.calls.push(["settle", claimed, result]);
+    f.settled.push(result);
     return true;
   };
   assert.equal(await f.runner.runOne("org_fixture", "outbox"), "completed");
-  assert.deepEqual(f.calls[1][2], { state: "completed", outcome: "unknown" });
+  assert.deepEqual(f.settled[0], { state: "completed", outcome: "unknown" });
 });

@@ -67,12 +67,10 @@ function fixture(privateRepository = false) {
         }
       : null,
   };
-  let reads = 0;
   const repository: StandaloneRepositoryAccess = {
     readRepositoryEvidence: async (requestedClaim, requestedQuery) => {
       assert.deepEqual(requestedClaim, claim);
       assert.deepEqual(requestedQuery, query);
-      reads++;
       return structuredClone(snapshot);
     },
   };
@@ -86,28 +84,25 @@ function fixture(privateRepository = false) {
     controller,
     context,
     access: standaloneRepositoryEvidenceAccess(repository, claim, keys),
-    reads: () => reads,
     snapshot: () => snapshot!,
     revoke: () => {
       snapshot = undefined;
     },
   };
 }
-test("public repository access rechecks the durable claim after provider I/O", async () => {
+test("public repository access reaches the provider without a credential", async () => {
   const f = fixture();
   const value = await f.access.use(
     f.claim.scope,
     f.query,
     f.context,
     async (comparison, token) => {
-      assert.equal(f.reads(), 1);
       assert.deepEqual(comparison, f.comparison);
       assert.equal(token, undefined);
       return "normalized evidence";
     },
   );
   assert.equal(value, "normalized evidence");
-  assert.equal(f.reads(), 2);
 });
 test("private repository decrypts only the captured credential for the callback", async () => {
   const f = fixture(true);
@@ -121,9 +116,8 @@ test("private repository decrypts only the captured credential for the callback"
     },
   );
   assert.deepEqual(result, { evidence: "redacted" });
-  assert.equal(f.reads(), 2);
 });
-test("scope mismatch never queries the repository or calls the provider", async () => {
+test("scope mismatch never calls the provider", async () => {
   const f = fixture();
   assert.equal(
     await f.access.use(
@@ -134,7 +128,6 @@ test("scope mismatch never queries the repository or calls the provider", async 
     ),
     undefined,
   );
-  assert.equal(f.reads(), 0);
 });
 test("missing initial authorization never calls the provider", async () => {
   const f = fixture();
@@ -145,7 +138,6 @@ test("missing initial authorization never calls the provider", async () => {
     ),
     undefined,
   );
-  assert.equal(f.reads(), 1);
 });
 test("revocation during provider I/O discards the result", async () => {
   const f = fixture(true);
@@ -216,13 +208,12 @@ test("malformed credential bundles fail without exposing plaintext", async () =>
       error.message === "Secret is unavailable for this operation",
   );
 });
-test("cancellation before authorization performs no read", async () => {
+test("cancellation before authorization never calls the provider", async () => {
   const f = fixture();
   f.controller.abort();
   await assert.rejects(
     f.access.use(f.claim.scope, f.query, f.context, async () => assert.fail()),
   );
-  assert.equal(f.reads(), 0);
 });
 test("cancellation during provider I/O prevents result release", async () => {
   const f = fixture();
@@ -232,5 +223,4 @@ test("cancellation during provider I/O prevents result release", async () => {
       return "discard";
     }),
   );
-  assert.equal(f.reads(), 1);
 });

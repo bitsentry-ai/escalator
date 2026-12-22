@@ -142,49 +142,42 @@ test("direct Express host preserves Nest HTTP status codes, JSON 404/500 bodies,
 });
 
 test("host shutdown still closes HTTP server and database pool if a destroy hook fails", async () => {
-  const events: string[] = [];
+  let databaseOpen = true;
+  let secondRunning = true;
   const host = createStandaloneAppHost(express(), makeControllers(), {
     bootstraps: [],
     destroys: [
       {
         onModuleDestroy: async () => {
-          events.push("destroy:boom");
           throw new Error("destroy failed");
         },
       },
       {
         onModuleDestroy: async () => {
-          events.push("destroy:second");
+          secondRunning = false;
         },
       },
     ],
     shutdowns: [
       {
         onApplicationShutdown: async () => {
-          events.push("shutdown:db");
+          databaseOpen = false;
         },
       },
     ],
   });
   const server = await host.listen(0, "127.0.0.1");
-  server.once("close", () => {
-    events.push("http:closed");
-  });
   await assert.rejects(() => host.close(), /destroy failed/);
-  assert.deepEqual(events, [
-    "destroy:boom",
-    "destroy:second",
-    "http:closed",
-    "shutdown:db",
-  ]);
+  assert.equal(secondRunning, false);
+  assert.equal(server.listening, false);
+  assert.equal(databaseOpen, false);
 });
 
-test("listen failure on an already-bound port does not run bootstraps or register signals", async () => {
+test("listen failure on an already-bound port does not start background work", async () => {
   const blocker = createServer();
   await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
   const port = (blocker.address() as AddressInfo).port;
   let started = false;
-  const beforeSigterm = process.listenerCount("SIGTERM");
   const host = createStandaloneAppHost(express(), makeControllers(), {
     bootstraps: [
       {
@@ -199,7 +192,6 @@ test("listen failure on an already-bound port does not run bootstraps or registe
   try {
     await assert.rejects(() => host.listen(port, "127.0.0.1"), /EADDRINUSE/);
     assert.equal(started, false);
-    assert.equal(process.listenerCount("SIGTERM"), beforeSigterm);
   } finally {
     await host.close();
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
@@ -257,7 +249,6 @@ test("repeat SIGTERM mid-drain does not detach early and shutdown failures repor
   try {
     await host.listen(0, "127.0.0.1");
     assert.equal(process.listenerCount("SIGTERM"), beforeSigterm + 1);
-    assert.equal(process.listenerCount("SIGHUP") >= 1, true);
 
     const listeners = process.listeners("SIGTERM");
     const handler = listeners[listeners.length - 1] as () => void;
@@ -336,89 +327,36 @@ test("post-header route error reports fault and destroys socket without Express 
   }
 });
 
-test("host starts background loops only on listen and shuts down runtimes before closing the database pool", async () => {
-  const events: string[] = [];
+test("background work starts on listen and can still use the database while the host shuts down", async () => {
+  let running = false;
+  let databaseOpen = true;
+  const finishWork = async () => {
+    if (!databaseOpen) throw new Error("database closed before work finished");
+    running = false;
+  };
   const host = createStandaloneAppHost(express(), makeControllers(), {
     bootstraps: [
       {
         onApplicationBootstrap: () => {
-          events.push("start:jobs");
-        },
-      },
-      {
-        onApplicationBootstrap: () => {
-          events.push("start:sharing");
-        },
-      },
-      {
-        onApplicationBootstrap: () => {
-          events.push("start:investigation");
-        },
-      },
-      {
-        onApplicationBootstrap: () => {
-          events.push("start:rules");
+          running = true;
         },
       },
     ],
-    destroys: [
-      {
-        onModuleDestroy: async () => {
-          events.push("destroy:jobs");
-        },
-      },
-      {
-        onModuleDestroy: async () => {
-          events.push("destroy:sharing");
-        },
-      },
-    ],
+    destroys: [{ onModuleDestroy: finishWork }],
     shutdowns: [
+      { onApplicationShutdown: finishWork },
       {
         onApplicationShutdown: async () => {
-          events.push("shutdown:investigation");
-        },
-      },
-      {
-        onApplicationShutdown: async () => {
-          events.push("shutdown:rules");
-        },
-      },
-      {
-        onApplicationShutdown: async () => {
-          events.push("shutdown:retention");
-        },
-      },
-      {
-        onApplicationShutdown: async () => {
-          events.push("shutdown:db");
+          databaseOpen = false;
         },
       },
     ],
   });
-  assert.equal(events.length, 0);
+  assert.equal(running, false);
   const server = await host.listen(0, "127.0.0.1");
-  server.once("close", () => {
-    events.push("http:closed");
-  });
-  assert.deepEqual(events, [
-    "start:jobs",
-    "start:sharing",
-    "start:investigation",
-    "start:rules",
-  ]);
+  assert.equal(running, true);
   await host.close();
-  assert.deepEqual(events, [
-    "start:jobs",
-    "start:sharing",
-    "start:investigation",
-    "start:rules",
-    "destroy:jobs",
-    "destroy:sharing",
-    "http:closed",
-    "shutdown:investigation",
-    "shutdown:rules",
-    "shutdown:retention",
-    "shutdown:db",
-  ]);
+  assert.equal(running, false);
+  assert.equal(server.listening, false);
+  assert.equal(databaseOpen, false);
 });

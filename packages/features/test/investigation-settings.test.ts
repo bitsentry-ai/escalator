@@ -107,10 +107,10 @@ test("revoked bindings can be disabled but cannot be silently changed or enabled
     { code: "not_found" },
   );
 });
-test("local secretless model never requests a secret and configuration is detached", async () => {
+test("a local secretless model needs no secret access and its configuration is detached", async () => {
   const f = await settingsFixture();
+  f.policy.secret = false;
   const value = await f.useCases.create(f.actor, f.input);
-  assert.equal(f.policy.secretChecks, 0);
   value.sources.length = 0;
   assert.equal((await f.useCases.get(f.actor, f.scope))?.sources.length, 1);
 });

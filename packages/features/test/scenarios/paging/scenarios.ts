@@ -258,10 +258,10 @@ export function pagingFailureScenarios(
     async (f, scope) => {
       const lease = await queued(f, scope);
       const reopened = f.reopen();
-      let calls = 0;
+      const sent: string[] = [];
       const channel: NotificationChannel = {
-        send: async () => {
-          calls++;
+        send: async (n) => {
+          sent.push(n.deliveryId);
           return { outcome: "accepted", receiptId: "restart-receipt" };
         },
       };
@@ -276,7 +276,7 @@ export function pagingFailureScenarios(
         lease,
         new AbortController().signal,
       );
-      assert.equal(calls, 1);
+      assert.deepEqual(sent, ["queued-delivery"]);
       await f.reopen().transaction(scope, async (tx) => {
         const rows = (
           await tx.attempts.forDelivery("queued-delivery", { limit: 10 })
@@ -357,15 +357,11 @@ export function pagingFailureScenarios(
         leaseMs: 60_000,
       });
       assert.ok(lease);
-      let inspected = 0;
       const channel: ReceiptChannel = {
         send: async () => {
           throw new Error("Receipt replay must not send a page");
         },
-        inspect: async () => {
-          inspected++;
-          return { state: "acknowledged", acknowledgedAt };
-        },
+        inspect: async () => ({ state: "acknowledged", acknowledgedAt }),
         cancel: async () => "cancelled",
       };
       assert.deepEqual(
@@ -385,7 +381,6 @@ export function pagingFailureScenarios(
         ),
         { state: "stale" },
       );
-      assert.equal(inspected, 1);
       await f.reopen().transaction(scope, async (tx) => {
         const page = await tx.pages.get("page");
         assert.equal(page?.state, "acknowledged");

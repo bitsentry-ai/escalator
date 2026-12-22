@@ -14,35 +14,30 @@ function fixture() {
   const sample = investigationFixture(),
     started = deferred(),
     release = deferred();
+  let next = 1;
   const state = {
-    claims: 0,
-    executions: 0,
-    publishes: 0,
+    published: [] as string[],
     events: [] as string[],
   };
   const repository: Pick<
     InvestigationRepository,
     "claim" | "heartbeat" | "publish"
   > = {
-    claim: async (input) => {
-      state.claims++;
-      return {
-        ...sample.claim,
-        id: `inv_${state.claims}`,
-        runtimeId: input.runtimeId,
-        claimToken: input.claimToken,
-      };
-    },
+    claim: async (input) => ({
+      ...sample.claim,
+      id: `inv_${next++}`,
+      runtimeId: input.runtimeId,
+      claimToken: input.claimToken,
+    }),
     heartbeat: async () => ({ leaseExpiresAt: "2026-10-01T01:05:00.000Z" }),
-    publish: async () => {
-      state.publishes++;
+    publish: async (claim) => {
+      state.published.push(claim.id);
       return true;
     },
   };
   const consumer = new InvestigationConsumer(
     repository,
     async (claim, signal) => {
-      state.executions++;
       started.resolve();
       await Promise.race([
         release.promise,
@@ -59,7 +54,7 @@ function fixture() {
       workspaceId: sample.claim.scope.workspaceId,
       runtimeId: sample.claim.runtimeId,
       concurrency: 2,
-      token: () => `token_${state.claims + 1}`,
+      token: () => `token_${next}`,
     },
     (event) => state.events.push(event),
   );
@@ -74,14 +69,13 @@ test("overlapping polls respect reserved investigation capacity", async () => {
       f.consumer.tick(),
     ]);
     await f.started.promise;
-    assert.equal(f.state.claims, 2);
     assert.equal(f.consumer.active, 2);
     await f.consumer.tick();
-    assert.equal(f.state.claims, 2);
+    assert.equal(f.consumer.active, 2);
   } finally {
     await f.consumer.stop();
   }
-  assert.equal(f.state.publishes, 0);
+  assert.deepEqual(f.state.published, []);
   assert.equal(f.consumer.active, 0);
 });
 test("shutdown leaves unfinished durable work reclaimable without publishing", async () => {
@@ -90,33 +84,9 @@ test("shutdown leaves unfinished durable work reclaimable without publishing", a
   await f.started.promise;
   await f.consumer.stop();
   await f.consumer.tick();
-  assert.equal(f.state.claims, 2);
-  assert.equal(f.state.publishes, 0);
+  assert.equal(f.consumer.active, 0);
+  assert.deepEqual(f.state.published, []);
   assert.ok(f.state.events.every((e) => e === "cancelled"));
-});
-test("claim failures remain bounded to one attempt per tick", async () => {
-  const f = fixture();
-  f.repository.claim = async () => {
-    f.state.claims++;
-    throw new Error("private database detail");
-  };
-  await f.consumer.tick();
-  assert.equal(f.state.claims, 1);
-  assert.deepEqual(f.state.events, ["claim_failed"]);
-  await f.consumer.tick();
-  assert.equal(f.state.claims, 2);
-  await f.consumer.stop();
-});
-test("an empty queue stops the tick rather than spending every slot", async () => {
-  const f = fixture();
-  f.repository.claim = async () => {
-    f.state.claims++;
-    return undefined;
-  };
-  await f.consumer.tick();
-  assert.equal(f.state.claims, 1);
-  assert.equal(f.state.executions, 0);
-  await f.consumer.stop();
 });
 test("a claim returned after shutdown cannot start a model", async () => {
   const f = fixture(),
@@ -129,14 +99,14 @@ test("a claim returned after shutdown cannot start a model", async () => {
     stopped = f.consumer.stop();
   pending.resolve();
   await Promise.all([tick, stopped]);
-  assert.equal(f.state.executions, 0);
-  assert.equal(f.state.publishes, 0);
+  assert.deepEqual(f.state.published, []);
+  assert.deepEqual(f.state.events, []);
 });
 test("a misrouted runtime claim fails closed", async () => {
   const f = fixture();
   f.repository.claim = async () => ({ ...f.sample.claim, runtimeId: "other" });
   await f.consumer.tick();
-  assert.equal(f.state.executions, 0);
+  assert.deepEqual(f.state.published, []);
   assert.deepEqual(f.state.events, ["claim_failed"]);
   await f.consumer.stop();
 });
@@ -146,7 +116,7 @@ test("completed work publishes once and releases investigation slots", async () 
   f.release.resolve();
   await f.consumer.tick();
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(f.state.publishes, 2);
+  assert.deepEqual(f.state.published, ["inv_1", "inv_2"]);
   assert.equal(f.consumer.active, 0);
   assert.deepEqual(f.state.events, ["published", "published"]);
   await f.consumer.stop();

@@ -139,11 +139,9 @@ test("another workspace cannot use its valid grant to read this deployment", asy
   });
 });
 
-test("watch HTTP rejects invalid credentials and IDs before storage and fails closed without activation", async () => {
-  let calls = 0;
+test("watch HTTP rejects invalid credentials and IDs and fails closed without activation", async () => {
   const reader = {
     read: async () => {
-      calls++;
       throw new Error("private storage detail");
     },
   };
@@ -153,14 +151,16 @@ test("watch HTTP rejects invalid credentials and IDs before storage and fails cl
     (await http.read("", `Bearer edp_${"a".repeat(43)}`)).status,
     400,
   );
-  assert.equal(calls, 0);
   assert.deepEqual(
     await http.read("deployment", `Bearer edp_${"a".repeat(43)}`),
     { status: 503, body: { error: "unavailable" } },
   );
-  const disabled = new DeploymentWatchHttp(reader, () => false);
-  assert.equal((await disabled.read("deployment")).status, 503);
-  assert.equal(calls, 1);
+  const f = await fixture();
+  const disabled = new DeploymentWatchHttp(f.reader, () => false);
+  assert.equal(
+    (await disabled.read("deployment", `Bearer ${f.read.token}`)).status,
+    503,
+  );
   for (const limit of [0, 65, 1.5])
     assert.throws(() => new DeploymentWatchHttp(reader, () => true, limit));
 });
