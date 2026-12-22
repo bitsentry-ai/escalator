@@ -21,9 +21,8 @@ export class WatchdogCoordinator {
         await enqueueWatchdog(repository, scope, snapshot);
         return "idle";
       },
-      // Seed each bucket within ten seconds without a write every five seconds.
       {
-        intervalMs: Math.min(10_000, snapshot.intervalSeconds * 250),
+        intervalMs: 5_000,
         batchSize: 1,
         onError,
       },

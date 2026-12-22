@@ -500,6 +500,7 @@ export class PostgresDeploymentWatchRuntimeRepository
 {
   constructor(pool: Pool, repos = new RepositoryConnections()) {
     super(pool, (base, db, guard, scope) => {
+      // Keep signal/detection token ports separate from deployment token methods.
       const paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard);
       const { signals, detection } = buildDetectionTx(
         base,
@@ -725,12 +726,19 @@ export class PostgresRuleCatalogRepository
           getMany: (ids: readonly Parameters<typeof base.responders.get>[0][]) =>
             guard.operation(async () => {
               const unique = [...new Set(ids)].sort();
-              if (!unique.length || !base.responders.getMany) return new Map();
+              if (!unique.length) return new Map();
               await db.query(
                 "SELECT id FROM escalator_responder WHERE workspace_id=$1 AND id = ANY($2::text[]) ORDER BY id FOR SHARE",
                 [scope, unique],
               );
-              return base.responders.getMany(unique);
+              if (base.responders.getMany)
+                return base.responders.getMany(unique);
+              const found = new Map();
+              for (const id of unique) {
+                const responder = await base.responders.get(id);
+                if (responder) found.set(id, responder);
+              }
+              return found;
             }),
         },
       };

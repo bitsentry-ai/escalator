@@ -68,6 +68,7 @@ export function postgresDetectionStore(
       return result.rowCount === 1;
     },
     async lockGroup(key) {
+      // Row locks alone cannot serialize two transactions that both see no detection group.
       await lockAdvisory(connection, ["escalator-detection", scope, key]);
       return readJsonb(
         connection,

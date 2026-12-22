@@ -64,7 +64,7 @@ export const faultLoopSchema = z.enum([
 ]);
 export type FaultLoop = z.infer<typeof faultLoopSchema>;
 const queueSchema = z.enum(["job", "outbox"]);
-/** A procedure path from the host's own router, or `unknown`. */
+/** A procedure path from the host's own router, an HTTP route label, or `unknown`. */
 const procedureSchema = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9]{0,63}(?:\.[A-Za-z][A-Za-z0-9]{0,63}){0,3}$/);

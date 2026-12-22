@@ -58,6 +58,7 @@ export function pagingTransaction(
     kind: K,
     schema: z.ZodType<PagingRecordMap[K]>,
     references: (value: PagingRecordMap[K]) => Promise<void>,
+    afterInsert?: (value: PagingRecordMap[K]) => void,
   ): EntityRepository<PagingRecordMap[K]> {
     return {
       get: (id) => guard.operation(() => store.get(kind, id)),
@@ -74,6 +75,7 @@ export function pagingTransaction(
           await ensureWorkspace();
           await references(value);
           await store.insert(kind, value);
+          afterInsert?.(value);
         }),
     };
   }
@@ -99,18 +101,24 @@ export function pagingTransaction(
     if (value.revision !== 1 || value.state !== "open")
       throw new Error("Page must start open at revision one");
   });
-  const steps = repository("steps", pageStepSchema, async (value) => {
-    required(await pages.get(value.pageId));
-    const unique = [...new Set(value.recipientIds)];
-    if (unique.length && base.responders.getMany) {
-      const found = await base.responders.getMany(unique);
-      for (const recipient of unique) required(found.get(recipient));
-    } else {
-      for (const recipient of unique)
-        required(await base.responders.get(recipient));
-    }
-    insertedSteps.set(value.id, value);
-  });
+  const steps = repository(
+    "steps",
+    pageStepSchema,
+    async (value) => {
+      required(await pages.get(value.pageId));
+      const unique = [...new Set(value.recipientIds)];
+      if (unique.length && base.responders.getMany) {
+        const found = await base.responders.getMany(unique);
+        for (const recipient of unique) required(found.get(recipient));
+      } else {
+        for (const recipient of unique)
+          required(await base.responders.get(recipient));
+      }
+    },
+    (value) => {
+      insertedSteps.set(value.id, value);
+    },
+  );
   const deliveries = repository(
     "deliveries",
     recipientDeliverySchema,

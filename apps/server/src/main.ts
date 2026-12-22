@@ -144,6 +144,7 @@ export function createStandaloneAppHost(
   let started = false;
   let closing: Promise<void> | undefined;
   let server: Server | undefined;
+  let activeSignal: NodeJS.Signals | undefined;
   let signalHandlers: { signal: NodeJS.Signals; fn: () => void }[] = [];
 
   const removeSignals = () => {
@@ -153,7 +154,6 @@ export function createStandaloneAppHost(
 
   const close = () => {
     closing ??= (async () => {
-      removeSignals();
       let firstError: unknown;
       let hasError = false;
       const run = async (step: () => Promise<void>) => {
@@ -166,52 +166,84 @@ export function createStandaloneAppHost(
           }
         }
       };
-      for (const item of lifecycle.destroys)
-        await run(() => item.onModuleDestroy());
-      if (server) {
-        const active = server;
-        server = undefined;
-        await run(
-          () =>
-            new Promise<void>((resolve, reject) =>
-              active.close((error) => (error ? reject(error) : resolve())),
-            ),
-        );
+      try {
+        for (const item of lifecycle.destroys)
+          await run(() => item.onModuleDestroy());
+        if (server) {
+          const active = server;
+          server = undefined;
+          await run(
+            () =>
+              new Promise<void>((resolve, reject) =>
+                active.close((error) => (error ? reject(error) : resolve())),
+              ),
+          );
+        }
+        for (const item of lifecycle.shutdowns)
+          await run(() => item.onApplicationShutdown());
+      } finally {
+        removeSignals();
       }
-      for (const item of lifecycle.shutdowns)
-        await run(() => item.onApplicationShutdown());
       if (hasError) throw firstError;
     })();
     return closing;
   };
 
+  const onSignal = (signal: NodeJS.Signals) => {
+    if (activeSignal) return;
+    activeSignal = signal;
+    void close()
+      .catch((error) => {
+        onError(error, "http.shutdown");
+      })
+      .finally(() => process.kill(process.pid, signal));
+  };
+
+  const installSignals = () => {
+    if (signalHandlers.length) return;
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      const fn = () => onSignal(signal);
+      signalHandlers.push({ signal, fn });
+      process.on(signal, fn);
+    }
+  };
+
   return {
     express: app,
     async listen(port: number, host?: string): Promise<Server> {
+      if (closing) throw new Error("Host is closed");
+      if (server) throw new Error("Host is already listening");
       if (!routesMounted) {
         mountHttpRoutes(app, controllers, onError);
         routesMounted = true;
       }
-      if (!started) {
-        started = true;
-        for (const item of lifecycle.bootstraps) item.onApplicationBootstrap();
-      }
-      for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        const fn = () => {
-          void close().finally(() => process.kill(process.pid, signal));
-        };
-        signalHandlers.push({ signal, fn });
-        process.once(signal, fn);
-      }
-      return new Promise<Server>((resolve, reject) => {
+      const bound = await new Promise<Server>((resolve, reject) => {
         const listener =
           host === undefined ? app.listen(port) : app.listen(port, host);
-        listener.once("error", (error) => reject(error));
-        listener.once("listening", () => {
-          server = listener;
+        const onBindError = (error: Error) => {
+          listener.off("listening", onListening);
+          reject(error);
+        };
+        const onListening = () => {
+          listener.off("error", onBindError);
           resolve(listener);
-        });
+        };
+        listener.once("error", onBindError);
+        listener.once("listening", onListening);
       });
+      server = bound;
+      installSignals();
+      if (!started) {
+        started = true;
+        try {
+          for (const item of lifecycle.bootstraps)
+            item.onApplicationBootstrap();
+        } catch (error) {
+          await close().catch(() => {});
+          throw error;
+        }
+      }
+      return bound;
     },
     close,
   };
@@ -465,6 +497,10 @@ export async function createApp(): Promise<StandaloneApp> {
     app.use("/v1/deploys", signalBodyParser(DEPLOYMENT_MAX_BYTES));
     app.use("/v1/heartbeats", signalBodyParser(HEARTBEAT_MAX_BYTES));
     app.use("/v1/ingest", signalBodyParser());
+    app.use("/trpc", (_req, res, next) => {
+      res.locals.escalatorRoute = "http.trpc";
+      next();
+    });
     app.use(
       "/trpc",
       session(

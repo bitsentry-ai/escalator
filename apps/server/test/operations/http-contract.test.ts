@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import express from "express";
-import type { AddressInfo } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { createStandaloneAppHost } from "../../src/main.js";
 import type { HttpControllers } from "../../src/platform/http/routes.js";
 import { mountStaticWeb } from "../../src/platform/http/static-web.js";
@@ -177,6 +177,163 @@ test("host shutdown still closes HTTP server and database pool if a destroy hook
     "http:closed",
     "shutdown:db",
   ]);
+});
+
+test("listen failure on an already-bound port does not run bootstraps or register signals", async () => {
+  const blocker = createServer();
+  await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+  const port = (blocker.address() as AddressInfo).port;
+  let started = false;
+  const beforeSigterm = process.listenerCount("SIGTERM");
+  const host = createStandaloneAppHost(express(), makeControllers(), {
+    bootstraps: [
+      {
+        onApplicationBootstrap: () => {
+          started = true;
+        },
+      },
+    ],
+    destroys: [],
+    shutdowns: [],
+  });
+  try {
+    await assert.rejects(() => host.listen(port, "127.0.0.1"), /EADDRINUSE/);
+    assert.equal(started, false);
+    assert.equal(process.listenerCount("SIGTERM"), beforeSigterm);
+  } finally {
+    await host.close();
+    await new Promise<void>((resolve) => blocker.close(() => resolve()));
+  }
+});
+
+test("repeat SIGTERM mid-drain does not detach early and shutdown failures report without unhandledRejection", async () => {
+  let releaseDrain!: () => void;
+  const drainGate = new Promise<void>((resolve) => {
+    releaseDrain = resolve;
+  });
+  const reported: { route: string; message: string }[] = [];
+  const kills: { pid: number; signal: string | number | undefined }[] = [];
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  const originalKill = process.kill;
+  const beforeSigterm = process.listenerCount("SIGTERM");
+  let killResolved!: () => void;
+  const killPromise = new Promise<void>((resolve) => {
+    killResolved = resolve;
+  });
+
+  process.on("unhandledRejection", onUnhandled);
+  process.kill = ((pid: number, signal?: string | number) => {
+    kills.push({ pid, signal });
+    killResolved();
+    return true;
+  }) as typeof process.kill;
+
+  const host = createStandaloneAppHost(
+    express(),
+    makeControllers(),
+    {
+      bootstraps: [],
+      destroys: [
+        {
+          onModuleDestroy: async () => {
+            await drainGate;
+            throw new Error("drain-failure-logged");
+          },
+        },
+      ],
+      shutdowns: [],
+    },
+    (error, route) => {
+      reported.push({
+        route,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    },
+  );
+
+  try {
+    await host.listen(0, "127.0.0.1");
+    assert.equal(process.listenerCount("SIGTERM"), beforeSigterm + 1);
+    assert.equal(process.listenerCount("SIGHUP") >= 1, true);
+
+    const listeners = process.listeners("SIGTERM");
+    const handler = listeners[listeners.length - 1] as () => void;
+    handler();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // Handler must stay installed as a no-op during drain so a repeat signal cannot kill mid-drain.
+    assert.equal(process.listenerCount("SIGTERM"), beforeSigterm + 1);
+    assert.equal(kills.length, 0);
+    handler();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(kills.length, 0);
+
+    releaseDrain();
+    await killPromise;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.equal(process.listenerCount("SIGTERM"), beforeSigterm);
+    assert.deepEqual(kills, [{ pid: process.pid, signal: "SIGTERM" }]);
+    assert.deepEqual(reported, [
+      { route: "http.shutdown", message: "drain-failure-logged" },
+    ]);
+    assert.equal(unhandled.length, 0);
+  } finally {
+    releaseDrain();
+    process.kill = originalKill;
+    process.off("unhandledRejection", onUnhandled);
+    await host.close().catch(() => {});
+  }
+});
+
+test("post-header route error reports fault and destroys socket without Express stderr stack", async () => {
+  const reported: { route: string; message: string }[] = [];
+  const stderrChunks: string[] = [];
+  const originalWrite = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderrChunks.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+
+  const app = express();
+  app.get("/stream-boom", (_req, res, next) => {
+    res.locals.escalatorRoute = "http.stream";
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.flushHeaders();
+    next(new Error("post-header-secret-stack"));
+  });
+  const host = createStandaloneAppHost(
+    app,
+    makeControllers(),
+    { bootstraps: [], destroys: [], shutdowns: [] },
+    (error, route) => {
+      reported.push({
+        route,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    },
+  );
+  const server = await host.listen(0, "127.0.0.1");
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await assert.rejects(async () => {
+      const response = await fetch(`${base}/stream-boom`);
+      await response.text();
+    });
+    assert.deepEqual(reported, [
+      { route: "http.stream", message: "post-header-secret-stack" },
+    ]);
+    assert.equal(
+      stderrChunks.join("").includes("post-header-secret-stack"),
+      false,
+    );
+  } finally {
+    process.stderr.write = originalWrite;
+    await host.close();
+  }
 });
 
 test("host starts background loops only on listen and shuts down runtimes before closing the database pool", async () => {

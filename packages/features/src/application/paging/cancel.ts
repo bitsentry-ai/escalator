@@ -11,6 +11,7 @@ async function cancelAttemptReceipts(
   deliveries: readonly RecipientDelivery[],
 ): Promise<void> {
   if (!deliveries.length) return;
+  // Callers pass one page of <=100 deliveries (cancelDeliveryWork), matching forDeliveries' cap.
   if (tx.attempts.forDeliveries) {
     let after: { deliveryId: string; id: string } | undefined;
     do {

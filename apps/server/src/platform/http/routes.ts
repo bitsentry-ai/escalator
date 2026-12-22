@@ -54,7 +54,10 @@ export function mountHttpRoutes(
   controllers: HttpControllers,
   onError?: HttpRouteErrorReporter,
 ): void {
-  app.get("/health/live", (_req, res) => controllers.health.live(res));
+  app.get(
+    "/health/live",
+    wrap("http.health", (_req, res) => controllers.health.live(res)),
+  );
   app.get(
     "/health/ready",
     wrap("http.health", (req, res) =>
@@ -109,11 +112,19 @@ export function mountHttpRoutes(
     ),
   );
 
-  app.get("/ack/assets/client.js", (_req, res) => controllers.ack.asset(res));
-  app.get("/ack/:workspaceId/assets/client.js", (_req, res) =>
-    controllers.ack.asset(res),
+  app.get(
+    "/ack/assets/client.js",
+    wrap("http.ack", (_req, res) => controllers.ack.asset(res)),
   );
-  app.get("/ack/:workspaceId", (_req, res) => controllers.ack.view(res));
+  app.get(
+    "/ack/:workspaceId/assets/client.js",
+    wrap("http.ack", (_req, res) => controllers.ack.asset(res)),
+  );
+  app.get(
+    "/ack/:workspaceId",
+    wrap("http.ack", (_req, res) => controllers.ack.view(res)),
+  );
+  // GET previews only; it must never acknowledge a page.
   app.get(
     "/ack/:workspaceId/state",
     wrap("http.ack", async (req, res) => {
@@ -146,11 +157,11 @@ export function mountHttpRoutes(
   });
 
   app.use(
-    (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
       const status = clientErrorStatus(err);
       if (status === undefined) onError?.(err, routeOf(res));
       if (res.headersSent) {
-        next(err);
+        res.destroy();
         return;
       }
       if (status !== undefined) {

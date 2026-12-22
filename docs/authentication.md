@@ -2,7 +2,7 @@
 
 ## Dependency decision D4
 
-The standalone NestJS/Express host uses these pinned libraries:
+The standalone Express host uses these pinned libraries:
 
 | Concern          | Library                  | Integration                                                           |
 | ---------------- | ------------------------ | --------------------------------------------------------------------- |
