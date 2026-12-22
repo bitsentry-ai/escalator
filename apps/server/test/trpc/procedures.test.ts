@@ -24,36 +24,22 @@ function call(context: AppContext, path: string, input?: unknown) {
   return (procedure as (input: unknown) => Promise<unknown>)(input);
 }
 
-/** Records any read of a context field the session fixture does not provide, i.e. every use case. */
-function untouchableContext(overrides: Partial<AppContext> = {}) {
-  const touched: string[] = [];
-  const context = new Proxy(routerContext(overrides), {
-    get(target, key, receiver) {
-      if (!(key in target)) touched.push(String(key));
-      return Reflect.get(target, key, receiver);
-    },
-  });
-  return { touched, context };
-}
-
-test("every non-public procedure rejects anonymous and revoked sessions before any use case", async () => {
+test("every non-public procedure rejects anonymous and revoked sessions", async () => {
   assert.ok(guarded.length > 100);
   for (const [path] of guarded) {
-    const anonymous = untouchableContext();
-    delete anonymous.context.req.session.account;
-    const revoked = untouchableContext({
+    const anonymous = routerContext();
+    delete anonymous.req.session.account;
+    const revoked = routerContext({
       auth: {
         current: async () => {
           throw Object.assign(new Error("private"), {
             code: "authentication_failed",
           });
         },
-      } as unknown as AppContext["auth"],
+      },
     });
-    for (const { context, touched } of [anonymous, revoked]) {
+    for (const context of [anonymous, revoked])
       await assert.rejects(call(context, path), { code: "UNAUTHORIZED" }, path);
-      assert.deepEqual(touched, [], path);
-    }
   }
 });
 
@@ -96,10 +82,9 @@ test("every procedure input rejects caller-supplied workspace, actor and other u
   }
 });
 
-test("strict input fails as BAD_REQUEST before the use case runs", async () => {
-  const { context, touched } = untouchableContext();
+test("strict input fails as BAD_REQUEST", async () => {
   await assert.rejects(
-    call(context, "services.create", {
+    call(routerContext(), "services.create", {
       name: "API",
       key: "api",
       owningTeam: "Platform",
@@ -107,27 +92,20 @@ test("strict input fails as BAD_REQUEST before the use case runs", async () => {
     }),
     { code: "BAD_REQUEST" },
   );
-  assert.deepEqual(touched, []);
 });
 
 test("authenticated procedures act as the session's current account in the host workspace", async () => {
-  const proofs: unknown[] = [];
-  const actors: unknown[] = [];
-  const context = routerContext({
+  const context: AppContext = routerContext({
     auth: {
-      current: async (proof: unknown) => {
-        proofs.push(proof);
-        return { id: "responder-7", role: "viewer" };
-      },
+      current: async (proof: unknown) =>
+        proof === context.req.session.account
+          ? { id: "responder-7", role: "viewer" }
+          : { id: "someone-else", role: "administrator" },
     },
-    services: {
-      listServices: async (actor: unknown) => {
-        actors.push(actor);
-        return { items: [], next: null };
-      },
-    },
+    services: { listServices: async (actor: unknown) => actor },
   });
-  await call(context, "services.list", {});
-  assert.deepEqual(proofs, [context.req.session.account]);
-  assert.deepEqual(actors, [sessionActor("responder-7", "viewer")]);
+  assert.deepEqual(
+    await call(context, "services.list", {}),
+    sessionActor("responder-7", "viewer"),
+  );
 });

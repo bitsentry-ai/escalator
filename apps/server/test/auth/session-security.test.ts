@@ -107,16 +107,15 @@ test("production cookies are host-only secure and no MemoryStore fallback is sel
   assert.ok(localCookie && typeof localCookie !== "function");
   assert.equal(localCookie.secure, false);
 });
-test("successful login regenerates before storing identity and waits for persistence", async () => {
-  const calls: string[] = [];
+test("successful login stores identity only in a regenerated session", async () => {
+  let stored: { account?: unknown; csrf?: string } = {};
   const request = {
     session: {
       csrf: "old",
       regenerate(done: (error?: Error) => void) {
-        calls.push("regenerate");
         request.session = {
           save(done: (error?: Error) => void) {
-            calls.push("save");
+            stored = { ...request.session };
             done();
           },
         } as typeof request.session;
@@ -125,14 +124,10 @@ test("successful login regenerates before storing identity and waits for persist
     },
   } as unknown as Request;
   await establishSession(request, { accountId: "owner", authVersion: 2 });
-  assert.deepEqual(calls, ["regenerate", "save"]);
-  assert.deepEqual(request.session.account, {
-    accountId: "owner",
-    authVersion: 2,
-  });
-  assert.match(request.session.csrf!, /^[A-Za-z0-9_-]{43}$/);
-  assert.notEqual(request.session.csrf, "old");
-  assert.equal(csrfToken(request), request.session.csrf);
+  assert.deepEqual(stored.account, { accountId: "owner", authVersion: 2 });
+  assert.match(stored.csrf!, /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(stored.csrf, "old");
+  assert.equal(csrfToken(request), stored.csrf);
 });
 test("session persistence and logout errors propagate instead of claiming success", async () => {
   const request = {

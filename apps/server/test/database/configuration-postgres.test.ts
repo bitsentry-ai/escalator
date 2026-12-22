@@ -134,23 +134,32 @@ test(
         );
       const connection = await fixture.app.connect();
       try {
-        await connection.query("BEGIN");
-        await connection.query(
-          "SELECT set_config('app.workspace_id', $1, true)",
-          [scope],
-        );
-        await connection.query(
-          "UPDATE escalator_secret SET purpose='authentication' WHERE workspace_id=$1 AND id=$2",
-          [scope, secret.id],
-        );
-        await connection.query("COMMIT");
-        await assert.rejects(
-          repo.transaction(scope, async (tx) => {
-            const contact = (await tx.configuration.contacts.get("contact"))!;
-            await tx.configuration.contacts.put({ ...contact, version: 2 }, 1);
-          }),
-          /not_found/,
-        );
+        for (const unusable of [
+          "purpose='authentication'",
+          "purpose='provider',disabled_at=clock_timestamp()",
+          "disabled_at=NULL,channel='email'",
+        ]) {
+          await connection.query("BEGIN");
+          await connection.query(
+            "SELECT set_config('app.workspace_id', $1, true)",
+            [scope],
+          );
+          await connection.query(
+            `UPDATE escalator_secret SET ${unusable} WHERE workspace_id=$1 AND id=$2`,
+            [scope, secret.id],
+          );
+          await connection.query("COMMIT");
+          await assert.rejects(
+            repo.transaction(scope, async (tx) => {
+              const contact = (await tx.configuration.contacts.get("contact"))!;
+              await tx.configuration.contacts.put(
+                { ...contact, version: 2 },
+                1,
+              );
+            }),
+            /not_found/,
+          );
+        }
         await connection.query("BEGIN");
         await connection.query(
           "SELECT set_config('app.workspace_id', 'foreign', true)",

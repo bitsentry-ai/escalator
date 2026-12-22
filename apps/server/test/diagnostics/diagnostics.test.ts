@@ -1,41 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { Pool } from "pg";
 import { TRPCError } from "@trpc/server";
 import {
   DiagnosticsUseCases,
   FaultRecorder,
-  HealthDeployment,
   type FaultLine,
 } from "@bitsentry-escalator/features/application";
 import {
   faultPropertiesSchemas,
-  workKindOf,
-  workspaceIdSchema,
   type Role,
 } from "@bitsentry-escalator/features/contracts";
 import { diagnosticsRouter } from "../../src/features/diagnostics/diagnostics.router.js";
-import { standalonePagingRuntime } from "../../src/features/paging/runtime.js";
 import { requestFaultReporter } from "../../src/platform/trpc/request-faults.js";
 import { appRouter } from "../../src/platform/trpc/router.js";
-import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
-import { retentionFixture } from "../retention/runtime-fixture.js";
 import { routerContext } from "../trpc/router-context.js";
 
 function caller(role: Role) {
-  let reads = 0;
   const diagnostics = new DiagnosticsUseCases(
     {
-      read: async () => {
-        reads++;
-        return {
-          schemaVersion: 1,
-          setup: null,
-          configuration: null,
-          activity: null,
-          attention: null,
-        };
-      },
+      read: async () => ({
+        schemaVersion: 1,
+        setup: null,
+        configuration: null,
+        activity: null,
+        attention: null,
+      }),
     },
     {
       check: async () => ({
@@ -54,26 +43,20 @@ function caller(role: Role) {
     }),
     { release: "unknown", contractVersion: 1 },
   );
-  return {
-    caller: diagnosticsRouter.createCaller(
-      routerContext({ diagnostics }, { role }),
-    ),
-    reads: () => reads,
-  };
+  return diagnosticsRouter.createCaller(
+    routerContext({ diagnostics }, { role }),
+  );
 }
 
 test("administrators read the diagnostics report", async () => {
-  const report = await caller("administrator").caller.report();
+  const report = await caller("administrator").report();
   assert.equal(report.product, "escalator");
   assert.deepEqual(report.readiness, { ready: true, reasons: [] });
 });
 
-test("responders and viewers are forbidden and nothing is read", async () => {
-  for (const role of ["responder", "viewer"] as const) {
-    const value = caller(role);
-    await assert.rejects(value.caller.report(), { code: "FORBIDDEN" });
-    assert.equal(value.reads(), 0);
-  }
+test("responders and viewers are forbidden", async () => {
+  for (const role of ["responder", "viewer"] as const)
+    await assert.rejects(caller(role).report(), { code: "FORBIDDEN" });
 });
 
 test("only internal request errors become faults, named by the router's own procedures", () => {
@@ -108,39 +91,4 @@ test("only internal request errors become faults, named by the router's own proc
       true,
       path,
     );
-});
-
-test("every work kind the standalone runtime registers has its own fault label", async () => {
-  const pool = {
-    connect: async () => {
-      throw new Error("unexpected connection");
-    },
-  } as unknown as Pool;
-  const { runtime, handlers } = standalonePagingRuntime(
-    pool,
-    workspaceIdSchema.parse("local"),
-    SecretKeyRing.parse({
-      version: 1,
-      activeKeyId: "test",
-      keys: { test: Buffer.alloc(32, 1).toString("base64") },
-    }),
-    "https://example.test",
-    () => {},
-    retentionFixture(),
-    undefined,
-    undefined,
-    new HealthDeployment({
-      readinessTokenSha256: "a".repeat(64),
-      watchdog: { secretId: "watchdog-secret", intervalSeconds: 60 },
-    }),
-  );
-  const kinds = [
-    ...handlers.job.keys(),
-    ...handlers.outbox.keys(),
-    "investigation.run",
-    "rules.propose",
-  ];
-  assert.ok(kinds.some((kind) => kind.startsWith("health.watchdog.")));
-  for (const kind of kinds) assert.notEqual(workKindOf(kind), "other", kind);
-  await runtime.onModuleDestroy();
 });

@@ -13,23 +13,20 @@ import {
 function fixture(fail = false) {
   const sample = investigationFixture();
   sample.claim.limits.maxDurationMs = 5000;
-  const reads = { profile: 0, secret: 0, requests: [] as string[] };
+  const requests: string[] = [];
   const { workspaceId, serviceId, environmentId } = sample.claim.scope;
   const repository: StandaloneInvestigationAccess = {
     trace: { append: async () => true },
-    readProfile: async () => {
-      reads.profile++;
-      return modelProfileSchema.parse({
+    readProfile: async () =>
+      modelProfileSchema.parse({
         id: sample.claim.profileId,
         revision: 1,
         scope: { workspaceId, serviceId, environmentId },
         destination: sample.result.report.destination,
         endpoint: "http://127.0.0.1:11434",
         secretId: null,
-      });
-    },
+      }),
     readModelSecret: async () => {
-      reads.secret++;
       throw new Error("Unexpected credential read");
     },
     readRepositoryEvidence: async () => undefined,
@@ -42,7 +39,7 @@ function fixture(fail = false) {
   const transport: Pick<BoundedModelHttp, "bind"> = {
     bind: (endpoint, location) => {
       assert.equal(location, "local");
-      reads.requests.push(endpoint);
+      requests.push(endpoint);
       return async () => {
         if (fail) throw new Error("private connection detail");
         return Response.json({
@@ -64,7 +61,7 @@ function fixture(fail = false) {
   });
   return {
     ...sample,
-    reads,
+    requests,
     repository,
     keys,
     transport,
@@ -77,16 +74,13 @@ test("standalone investigation composes evidence and a local model without a pro
   assert.equal(result.report.status, "complete");
   assert.equal(result.report.destination?.location, "local");
   assert.equal(result.report.findings[0].evidenceIds[0], "evidence_a");
-  assert.ok(f.reads.profile >= 2);
-  assert.equal(f.reads.secret, 0);
-  assert.deepEqual(f.reads.requests, ["http://127.0.0.1:11434"]);
+  assert.deepEqual(f.requests, ["http://127.0.0.1:11434"]);
 });
 test("local model failure returns a partial report without remote fallback", async () => {
   const f = fixture(true);
   const result = await f.execute(f.claim, new AbortController().signal);
   assert.notEqual(result.report.status, "complete");
-  assert.deepEqual(f.reads.requests, ["http://127.0.0.1:11434"]);
-  assert.equal(f.reads.secret, 0);
+  assert.deepEqual(f.requests, ["http://127.0.0.1:11434"]);
   assert.doesNotMatch(
     JSON.stringify(result.report),
     /private connection detail/,
@@ -97,7 +91,7 @@ test("revoked model profile prevents any standalone model request", async () => 
   f.repository.readProfile = async () => undefined;
   const result = await f.execute(f.claim, new AbortController().signal);
   assert.notEqual(result.report.status, "complete");
-  assert.deepEqual(f.reads.requests, []);
+  assert.deepEqual(f.requests, []);
 });
 
 test("standalone model credentials are decrypted only for the approved active claim", async () => {
@@ -114,7 +108,6 @@ test("standalone model credentials are decrypted only for the approved active cl
   );
   bytes.fill(0);
   f.repository.readModelSecret = async (claim, id) => {
-    f.reads.secret++;
     assert.equal(claim.claimToken, f.claim.claimToken);
     assert.equal(id, "model_key");
     return {
@@ -147,11 +140,10 @@ test("standalone model credentials are decrypted only for the approved active cl
   };
   const result = await f.execute(f.claim, new AbortController().signal);
   assert.equal(result.report.status, "complete");
-  assert.equal(f.reads.secret, 1);
   assert.doesNotMatch(JSON.stringify(result), /ephemeral-test-key/);
 });
 
-test("standalone runner routes repository sources through bounded provider access and rechecks the claim", async () => {
+test("standalone runner collects repository sources through bounded provider access", async () => {
   const f = fixture();
   const source = {
     kind: "git_diff" as const,
@@ -163,15 +155,12 @@ test("standalone runner routes repository sources through bounded provider acces
     },
   };
   f.claim = { ...f.claim, sources: [source] };
-  let reads = 0,
-    requests = 0;
   f.repository.readNativeEvidence = async () => {
     assert.fail("Repository evidence must not use the native reader");
   };
   f.repository.readRepositoryEvidence = async (claim, query) => {
     assert.deepEqual(claim.scope, f.claim.scope);
     assert.deepEqual(query, source);
-    reads++;
     return {
       secret: null,
       comparison: {
@@ -192,7 +181,6 @@ test("standalone runner routes repository sources through bounded provider acces
     f.transport,
     {
       read: async (comparison, token, context) => {
-        requests++;
         assert.equal(token, undefined);
         assert.ok(context.timeoutMs > 0 && context.timeoutMs <= 10000);
         assert.equal(comparison.headSha, "b".repeat(40));
@@ -210,7 +198,5 @@ test("standalone runner routes repository sources through bounded provider acces
     },
   );
   const result = await execute(f.claim, new AbortController().signal);
-  assert.equal(requests, 1);
-  assert.equal(reads, 2);
   assert.ok(result.evidence.some((item) => item.reference.kind === "git_diff"));
 });

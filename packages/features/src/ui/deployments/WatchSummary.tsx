@@ -120,7 +120,7 @@ export function WatchSummary({
     </>
   );
 }
-export function StreamEvidence({
+function StreamEvidence({
   stream,
   t,
 }: {
@@ -175,7 +175,7 @@ function rate(value: number | null, t: Text) {
     ? t("deployments.unknown")
     : `${Number((value * 100).toPrecision(4))}%`;
 }
-export function EvidenceWindow({
+function EvidenceWindow({
   title,
   value,
   t,

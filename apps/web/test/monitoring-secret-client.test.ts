@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { metricsClient, probesClient } from "../src/routes/clients.js";
-import type { LocalAuthClient } from "../src/auth/auth-client.js";
+import { LocalAuthClient } from "../src/auth/auth-client.js";
 
 // Query input travels in the URL, so credential-bearing calls must be mutations.
 test("monitoring credentials are sent as a mutation body, never as query input", async () => {
@@ -24,18 +24,19 @@ test("monitoring credentials are sent as a mutation body, never as query input",
     },
   ] as const;
   for (const { create, input } of cases) {
-    const calls: unknown[][] = [];
-    const client = create({
-      query: async (...args: unknown[]) => {
-        calls.push(["query", ...args]);
-        return {};
-      },
-      mutate: async (...args: unknown[]) => {
-        calls.push(["mutate", ...args]);
-        return {};
-      },
-    } as unknown as LocalAuthClient);
+    const received: { url: string; body: unknown }[] = [];
+    const client = create(
+      new LocalAuthClient(async (url, options) => {
+        received.push({ url: String(url), body: options?.body });
+        return Response.json({
+          result: { data: { csrf: "a".repeat(43), user: null } },
+        });
+      }),
+    );
     await client.createMonitoringSecret!(input);
-    assert.deepEqual(calls, [["mutate", "monitoringSecrets.create", input]]);
+    assert.deepEqual(received, [
+      { url: "/trpc/auth.session", body: undefined },
+      { url: "/trpc/monitoringSecrets.create", body: JSON.stringify(input) },
+    ]);
   }
 });

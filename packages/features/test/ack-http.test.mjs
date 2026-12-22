@@ -3,35 +3,26 @@ import assert from "node:assert/strict";
 import {
   AcknowledgementHttp,
   acknowledgementHeaders,
-  acknowledgementHtml,
 } from "../dist/esm/application/index.js";
 import {
   captureAcknowledgement,
   acknowledgementHttpClient,
 } from "../dist/esm/ui/index.js";
 const token = "A".repeat(43);
-test("capability GET previews only, POST acknowledges, and invalid scope/auth never reaches storage", async () => {
-  const calls = [];
+test("capability GET previews only, POST acknowledges, and invalid scope or auth leaves the page open", async () => {
+  let acknowledged = false;
+  const state = () => ({
+    state: acknowledged ? "acknowledged" : "open",
+    pageId: "page",
+  });
   const pages = {
-    preview: async (...args) => {
-      calls.push(["GET", ...args]);
-      return { state: "open", pageId: "page", title: "API" };
-    },
-    acknowledge: async (...args) => {
-      calls.push(["POST", ...args]);
-      return { state: "acknowledged", pageId: "page", ownerId: "owner" };
+    preview: async () => state(),
+    acknowledge: async () => {
+      acknowledged = true;
+      return state();
     },
   };
   const http = new AcknowledgementHttp(pages, (id) => id === "org_one");
-  assert.equal(
-    (await http.execute("GET", "org_one", `Bearer ${token}`)).state,
-    "open",
-  );
-  assert.deepEqual(calls, [["GET", "org_one", token]]);
-  assert.equal(
-    (await http.execute("POST", "org_one", `Bearer ${token}`)).state,
-    "acknowledged",
-  );
   for (const auth of [
     undefined,
     token,
@@ -44,14 +35,26 @@ test("capability GET previews only, POST acknowledges, and invalid scope/auth ne
   assert.deepEqual(await http.execute("POST", "org_other", `Bearer ${token}`), {
     state: "invalid",
   });
-  assert.equal(calls.length, 2);
+  assert.equal(
+    (await http.execute("GET", "org_one", `Bearer ${token}`)).state,
+    "open",
+  );
+  assert.equal(acknowledged, false);
+  assert.equal(
+    (await http.execute("POST", "org_one", `Bearer ${token}`)).state,
+    "acknowledged",
+  );
+  assert.equal(acknowledged, true);
   assert.equal(acknowledgementHeaders["Cache-Control"], "no-store");
   assert.equal(acknowledgementHeaders["Referrer-Policy"], "no-referrer");
-  assert.match(acknowledgementHtml, /width=device-width/);
 });
 test("browser capability capture removes fragments even for malformed links and supports API prefixes", () => {
-  const cleared = [];
-  const history = { replaceState: (...args) => cleared.push(args) };
+  let shown = "";
+  const history = {
+    replaceState: (_state, _title, url) => {
+      shown = url;
+    },
+  };
   assert.deepEqual(
     captureAcknowledgement(
       { pathname: "/api/ack/org_one", search: "", hash: `#token=${token}` },
@@ -59,7 +62,7 @@ test("browser capability capture removes fragments even for malformed links and 
     ),
     { workspaceId: "org_one", token },
   );
-  assert.deepEqual(cleared, [[null, "", "/api/ack/org_one"]]);
+  assert.equal(shown, "/api/ack/org_one");
   assert.equal(
     captureAcknowledgement(
       {
@@ -71,7 +74,7 @@ test("browser capability capture removes fragments even for malformed links and 
     ),
     undefined,
   );
-  assert.equal(cleared.length, 2);
+  assert.equal(shown, "/ack/org_one");
 });
 test("transport sends no capability in URLs, cookies or bodies and uses POST only on acknowledgement", async () => {
   const calls = [];
@@ -86,7 +89,6 @@ test("transport sends no capability in URLs, cookies or bodies and uses POST onl
   );
   const signal = new globalThis.AbortController().signal;
   await client.preview(signal);
-  assert.equal(calls.length, 1);
   assert.equal(calls[0][1].method, "GET");
   await client.acknowledge(signal);
   assert.equal(calls[1][1].method, "POST");

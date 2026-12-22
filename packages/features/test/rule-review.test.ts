@@ -53,7 +53,6 @@ async function setup() {
     policy: true,
     proposal: undefined as RuleProposal | undefined,
     failEvidence: false,
-    operations: [] as string[],
   };
   const foundation = new MemoryFoundationRepository({
     now: () => new Date(control.now),
@@ -118,9 +117,7 @@ async function setup() {
         const catalog: RuleCatalogStore = {
           currentTime: async () => control.now,
           proposal: async () => control.proposal,
-          lockDefinition: async () => {
-            control.operations.push("source");
-          },
+          lockDefinition: async () => {},
           lock: async (id) => (id === draft.entry.id ? draft.entry : undefined),
           version: async (id, revision) =>
             draft.versions.find((v) => v.id === id && v.revision === revision),
@@ -128,7 +125,6 @@ async function setup() {
             Math.max(...draft.versions.map((v) => v.revision)),
           insert: async (entry, v) => {
             if (entry.id === draft.entry.id) throw new Error("duplicate draft");
-            control.operations.push("insert");
             draft.entry = entry;
             draft.versions = [v];
           },
@@ -155,7 +151,6 @@ async function setup() {
             draft.history.push(row);
           },
           evidence: async (_entry, _version, runId) => {
-            control.operations.push("evidence");
             if (control.failEvidence)
               throw new Error("proposal provenance changed");
             return {
@@ -526,7 +521,6 @@ test("human adoption preserves evaluated candidate provenance and never activate
     x.state().versions[0],
     x.control.proposal.generation!.candidate,
   );
-  assert.deepEqual(x.control.operations, ["source", "insert", "evidence"]);
   assert.equal(x.state().history[0].action, "drafted");
   await assert.rejects(
     x.drafts.adopt(x.actor, { proposalId: "proposal", title: "Duplicate" }),
@@ -545,8 +539,9 @@ test("failed locked provenance rolls back the draft and its history", async () =
   );
   assert.deepEqual(x.state(), before);
 });
-test("adoption rejects disabled and read-only responders before writing", async () => {
-  const x = await setup();
+test("adoption rejects disabled and read-only responders without writing", async () => {
+  const x = await setup(),
+    before = structuredClone(x.state());
   x.control.proposal = readyProposal(x.version);
   x.control.revoked = true;
   await assert.rejects(
@@ -561,10 +556,11 @@ test("adoption rejects disabled and read-only responders before writing", async 
     ),
     /forbidden/,
   );
-  assert.deepEqual(x.control.operations, []);
+  assert.deepEqual(x.state(), before);
 });
 test("adoption rejects unfinished or substituted proposals", async () => {
-  const x = await setup();
+  const x = await setup(),
+    before = structuredClone(x.state());
   const proposal = readyProposal(x.version);
   x.control.proposal = { ...proposal, status: "evaluating" };
   await assert.rejects(
@@ -575,7 +571,7 @@ test("adoption rejects unfinished or substituted proposals", async () => {
   await assert.rejects(
     x.drafts.adopt(x.actor, { proposalId: "proposal", title: "Candidate" }),
   );
-  assert.deepEqual(x.control.operations, []);
+  assert.deepEqual(x.state(), before);
 });
 
 test("a metric monitor cannot be activated for double paging but remains available in shadow", async () => {

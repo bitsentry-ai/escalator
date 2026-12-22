@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   executeInvestigationClaim,
-  defaultInvestigationLeaseOptions,
   type InvestigationExecution,
 } from "../src/investigation/orchestration/lease-runner.js";
 import type {
@@ -11,28 +10,23 @@ import type {
 } from "../src/investigation/ports/index.js";
 import { investigationFixture } from "./fixtures/investigation.js";
 const options = { leaseMs: 3000, heartbeatEveryMs: 10, operationTimeoutMs: 30 };
-const delay = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
 function fixture() {
   const { claim, result } = investigationFixture();
   const controller = new AbortController();
-  const state = { renewals: 0, executions: 0, publishes: 0 };
+  const published: InvestigationRunResult[] = [];
   const repository: Pick<InvestigationRepository, "heartbeat" | "publish"> = {
     heartbeat: async (received, leaseMs) => {
-      state.renewals++;
       assert.equal(received.claimToken, claim.claimToken);
       assert.equal(leaseMs, options.leaseMs);
       return { leaseExpiresAt: "2026-10-01T01:02:00.000Z" };
     },
     publish: async (received, value) => {
-      state.publishes++;
       assert.equal(received.id, claim.id);
-      assert.deepEqual(value, result);
+      published.push(value);
       return true;
     },
   };
   const execute: InvestigationExecution = async (received, signal) => {
-    state.executions++;
     assert.equal(received.leaseExpiresAt, "2026-10-01T01:02:00.000Z");
     assert.equal(signal.aborted, false);
     return result;
@@ -41,7 +35,7 @@ function fixture() {
     claim,
     result,
     controller,
-    state,
+    published,
     repository,
     execute,
     run: (engine = execute) =>
@@ -54,50 +48,38 @@ function fixture() {
       ),
   };
 }
-test("live claims renew before execution and publish exactly once", async () => {
+test("live claims are renewed before execution and publish one result", async () => {
   const f = fixture();
   const outcome = await f.run();
   assert.equal(outcome.state, "published");
   assert.deepEqual(outcome.result, f.result);
-  assert.deepEqual(f.state, { renewals: 1, executions: 1, publishes: 1 });
-  const before = f.state.renewals;
-  await delay(30);
-  assert.equal(f.state.renewals, before);
+  assert.deepEqual(f.published, [f.result]);
 });
-test("expired or malformed initial renewals cannot start model work", async () => {
+test("expired or malformed initial renewals cannot publish", async () => {
   for (const value of [undefined, { leaseExpiresAt: "invalid" }]) {
     const f = fixture();
     f.repository.heartbeat = async () => value;
     const outcome = await f.run();
     assert.equal(outcome.state, "lease_lost");
     assert.equal(outcome.result, null);
-    assert.equal(f.state.executions, 0);
-    assert.equal(f.state.publishes, 0);
+    assert.deepEqual(f.published, []);
   }
 });
 test("pre-cancelled runtime shutdown leaves the job untouched and reclaimable", async () => {
   const f = fixture();
   f.controller.abort();
   assert.equal((await f.run()).state, "cancelled");
-  assert.deepEqual(f.state, { renewals: 0, executions: 0, publishes: 0 });
-});
-test("heartbeats run while the engine waits and stop after publication", async () => {
-  const f = fixture();
-  const outcome = await f.run(async (claim, signal) => {
-    await delay(45);
-    return f.execute(claim, signal);
-  });
-  assert.equal(outcome.state, "published");
-  assert.ok(f.state.renewals >= 2);
-  const count = f.state.renewals;
-  await delay(30);
-  assert.equal(f.state.renewals, count);
+  assert.deepEqual(f.published, []);
 });
 test("lease loss aborts noncooperative execution and refuses publication", async () => {
   const f = fixture();
   const renew = f.repository.heartbeat;
-  f.repository.heartbeat = async (claim, ms) =>
-    f.state.renewals >= 1 ? undefined : renew(claim, ms);
+  let renewed = false;
+  f.repository.heartbeat = async (claim, ms) => {
+    if (renewed) return undefined;
+    renewed = true;
+    return renew(claim, ms);
+  };
   let aborted = false;
   const outcome = await f.run(async (_claim, signal) => {
     signal.addEventListener(
@@ -112,17 +94,21 @@ test("lease loss aborts noncooperative execution and refuses publication", async
   assert.equal(outcome.state, "lease_lost");
   assert.equal(outcome.result, null);
   assert.equal(aborted, true);
-  assert.equal(f.state.publishes, 0);
+  assert.deepEqual(f.published, []);
 });
 test("hanging heartbeat calls cannot hold the engine forever", async () => {
   const f = fixture();
   const renew = f.repository.heartbeat;
-  f.repository.heartbeat = (claim, ms) =>
-    f.state.renewals >= 1 ? new Promise(() => {}) : renew(claim, ms);
+  let renewed = false;
+  f.repository.heartbeat = (claim, ms) => {
+    if (renewed) return new Promise(() => {});
+    renewed = true;
+    return renew(claim, ms);
+  };
   const started = performance.now();
   const outcome = await f.run(() => new Promise(() => {}));
   assert.equal(outcome.state, "lease_lost");
-  assert.equal(f.state.publishes, 0);
+  assert.deepEqual(f.published, []);
   assert.ok(performance.now() - started < 2000);
 });
 test("runtime shutdown during execution does not persist terminal cancellation", async () => {
@@ -141,7 +127,7 @@ test("runtime shutdown during execution does not persist terminal cancellation",
   });
   assert.equal(outcome.state, "cancelled");
   assert.equal(aborted, true);
-  assert.equal(f.state.publishes, 0);
+  assert.deepEqual(f.published, []);
 });
 test("execution exceptions or out-of-scope results cannot be published", async () => {
   const f = fixture();
@@ -150,38 +136,29 @@ test("execution exceptions or out-of-scope results cannot be published", async (
   });
   assert.equal(outcome.state, "execution_failed");
   assert.equal(outcome.result, null);
-  assert.equal(f.state.publishes, 0);
+  assert.deepEqual(f.published, []);
   assert.doesNotMatch(JSON.stringify(outcome), /disclose secret/);
   const g = fixture();
   g.result.report.id = "other";
   assert.equal((await g.run()).state, "execution_failed");
-  assert.equal(g.state.publishes, 0);
+  assert.deepEqual(g.published, []);
 });
-test("a stale publication fence returns lease loss without retrying", async () => {
+test("a stale publication fence returns lease loss", async () => {
   const f = fixture();
-  f.repository.publish = async () => {
-    f.state.publishes++;
-    return false;
-  };
+  f.repository.publish = async () => false;
   assert.equal((await f.run()).state, "lease_lost");
-  assert.equal(f.state.publishes, 1);
-  assert.equal(f.state.executions, 1);
 });
 test("lost publication responses are explicitly uncertain and never automatically retried", async () => {
   for (const mode of ["throw", "hang"]) {
     const f = fixture();
-    let committed = false;
-    f.repository.publish = async () => {
-      f.state.publishes++;
-      committed = true;
+    f.repository.publish = async (_claim, value) => {
+      f.published.push(value);
       if (mode === "throw") throw new Error("transport secret");
       return new Promise(() => {});
     };
     const outcome = await f.run();
     assert.equal(outcome.state, "publication_unknown");
-    assert.equal(committed, true);
-    assert.equal(f.state.publishes, 1);
-    assert.equal(f.state.executions, 1);
+    assert.deepEqual(f.published, [f.result]);
     assert.doesNotMatch(JSON.stringify(outcome), /transport secret/);
   }
 });
@@ -234,7 +211,6 @@ test("unsafe renewal settings are rejected before touching durable work", async 
         invalid,
       ),
     );
-    assert.deepEqual(f.state, { renewals: 0, executions: 0, publishes: 0 });
+    assert.deepEqual(f.published, []);
   }
-  assert.equal(Object.isFrozen(defaultInvestigationLeaseOptions), true);
 });

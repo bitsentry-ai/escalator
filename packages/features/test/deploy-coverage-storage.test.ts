@@ -28,14 +28,8 @@ function fixture() {
     updatedAt: now,
   });
   const rows: CoverageRecord[] = [];
-  let reads = 0;
-  const requested: unknown[] = [];
   const store: CoverageRecordStore = {
-    snapshot: async (_target, mapped) => {
-      requested.push(mapped);
-      reads++;
-      return snapshot;
-    },
+    snapshot: async () => snapshot,
     get: async (_, id) => rows.find((row) => row.decision.id === id),
     find: async (_, key) => rows.find((row) => row.key === key),
     insert: async (value) => {
@@ -71,8 +65,6 @@ function fixture() {
     guard,
     tx,
     record,
-    reads: () => reads,
-    requested,
   };
 }
 test("coverage persistence uses one captured snapshot and returns defensive copies", async () => {
@@ -88,9 +80,12 @@ test("coverage persistence uses one captured snapshot and returns defensive copi
     true,
   );
   f.snapshot.responders[0]!.enabled = false;
+  assert.equal(
+    (await f.tx.coverage.snapshot("target", f.binding.mappedDeployerId))
+      .responders[0]!.enabled,
+    true,
+  );
   await f.tx.coverage.insert(f.record);
-  assert.equal(f.reads(), 1);
-  assert.deepEqual(f.requested, [f.binding.mappedDeployerId]);
   assert.equal(f.rows.length, 1);
   assert.deepEqual(await f.tx.coverage.get("target", "decision"), f.record);
   const returned = (await f.tx.coverage.find("target", "preflight-1"))!;

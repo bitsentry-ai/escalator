@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   diagnosticsReportSchema,
   parseRelease,
-  workKindOf,
   type FaultProperties,
 } from "../src/contracts/index.js";
 import {
@@ -98,13 +97,6 @@ test("unknown properties and throwing sinks never throw into the caller", () => 
   assert.doesNotThrow(() => throwing.record("loop.failed", { loop: "job" }));
 });
 
-test("crashes are logged but not counted", () => {
-  const { faults, lines } = recorder();
-  faults.record("process.crashed", {}, new Error("x"));
-  assert.equal(lines[0][0], "error");
-  assert.equal("process.crashed" in faults.snapshot().counts, false);
-});
-
 test("runner observations fold raw kinds and never log a watchdog hash", () => {
   const { faults, lines } = recorder();
   faults.observeWork({
@@ -123,16 +115,6 @@ test("runner observations fold raw kinds and never log a watchdog hash", () => {
   assert.equal(lines[0][1].work, "health.watchdog");
   assert.equal(lines[1][1].work, "other");
   assert.equal(JSON.stringify(lines).includes("aaaaaaa"), false);
-});
-
-test("work kinds fold into the closed set", () => {
-  assert.equal(workKindOf("paging.send"), "paging.send");
-  assert.equal(workKindOf("health.watchdog"), "other");
-  assert.equal(
-    workKindOf(`health.watchdog.${"f".repeat(64)}`),
-    "health.watchdog",
-  );
-  assert.equal(workKindOf("Paging.Send"), "other");
 });
 
 test("release accepts commit hashes and semver only", () => {

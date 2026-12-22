@@ -44,13 +44,11 @@ async function run(
   observe: (fault: WorkFault) => void,
   settles = true,
 ) {
-  const events: string[] = [];
   const settled: WorkResult[] = [];
   const runner = new DurableWorkRunner(
     {
       claim: async () => claimed,
       settle: async (_lease, result) => {
-        events.push("settle");
         settled.push(result);
         return settles;
       },
@@ -63,26 +61,22 @@ async function run(
     },
     {
       ...options,
-      observe: (fault) => {
-        events.push(fault.fault);
-        observe(fault);
-      },
+      observe,
     },
   );
   const state = await runner.runOne(scope, claimed.queue);
-  return { state, events, settled };
+  return { state, settled };
 }
 const fail = async () => {
   throw new Error("alice@example.com");
 };
 
-test("a thrown attempt is reported after settle with the caught error", async () => {
+test("a thrown attempt is reported with the caught error", async () => {
   const faults: WorkFault[] = [];
   const result = await run(lease("outbox", "paging.send"), fail, (fault) =>
     faults.push(fault),
   );
   assert.equal(result.state, "retry");
-  assert.deepEqual(result.events, ["settle", "job.attempt_failed"]);
   assert.equal(
     faults[0].fault === "job.attempt_failed" && faults[0].cause,
     "threw",

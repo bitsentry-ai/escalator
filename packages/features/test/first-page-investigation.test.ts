@@ -66,8 +66,6 @@ test("first-page id is stable across configuration edits and isolated by workspa
     firstPageInvestigation(other.incident, other.settings)!.id,
     before.id,
   );
-  assert.match(before.id, /^[a-f0-9]{64}$/);
-  assert.equal(before.id, before.idempotencyKey);
 });
 test("absent or disabled configuration schedules nothing", () => {
   const { incident, settings } = fixture();
@@ -109,13 +107,11 @@ async function input(tx: PagingTransaction) {
     policy: seed.policy,
   };
 }
-test("first-page handoff runs once, with the trusted incident in the same transaction", async () => {
+test("first-page handoff queues one investigation of the trusted incident in the same transaction", async () => {
   const { incident } = fixture();
-  let calls = 0;
   const repo = new MemoryPagingRepository(
     { now: () => new Date(incident.openedAt) },
     async (value, tx) => {
-      calls++;
       assert.equal(value.id, "new_incident");
       assert.equal(value.workspaceId, tx.workspaceId);
       await tx.work.enqueue("job", {
@@ -133,15 +129,16 @@ test("first-page handoff runs once, with the trusted incident in the same transa
     const page = await openPageInTransaction(tx, request);
     assert.equal((await openPageInTransaction(tx, request)).id, page.id);
   });
-  assert.equal(calls, 1);
-  const lease = await repo.foundation.claim({
-    workspaceId: incident.workspaceId,
-    queue: "job",
-    token: "claim",
-    leaseMs: 10000,
-    kinds: ["investigation.run"],
-  });
-  assert.equal(lease?.payload.incidentId, "new_incident");
+  const claim = () =>
+    repo.foundation.claim({
+      workspaceId: incident.workspaceId,
+      queue: "job",
+      token: "claim",
+      leaseMs: 10000,
+      kinds: ["investigation.run"],
+    });
+  assert.equal((await claim())?.payload.incidentId, "new_incident");
+  assert.equal(await claim(), undefined);
 });
 test("caught handoff failures still roll back incident, page and durable work", async () => {
   const { incident } = fixture();

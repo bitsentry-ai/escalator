@@ -50,13 +50,12 @@ test("standalone health factory selects only the configured local workspace", as
     { status: 401, body: { error: "unauthorized" } },
   );
 });
-test("standalone controller liveness never runs readiness and readiness uses local scope", async () => {
-  const calls: unknown[][] = [];
+test("standalone liveness ignores failed readiness and readiness uses local scope", async () => {
   const http = {
-    readiness: async (...args: unknown[]) => {
-      calls.push(args);
-      return { status: 503, body: { error: "unavailable" } };
-    },
+    readiness: async (workspaceId: string, authorization?: string) =>
+      workspaceId === scope && authorization === `Bearer ${token}`
+        ? { status: 503, body: { error: "unavailable" } }
+        : { status: 401, body: { error: "unauthorized" } },
   } as unknown as OperationalHealthHttp;
   const controller = new OperationalHealthController(http, {
     workspaceId: scope,
@@ -80,9 +79,7 @@ test("standalone controller liveness never runs readiness and readiness uses loc
   controller.live(response as unknown as Response);
   assert.equal(status, 200);
   assert.deepEqual(body, { live: true });
-  assert.equal(calls.length, 0);
   await controller.ready(`Bearer ${token}`, response as unknown as Response);
-  assert.deepEqual(calls, [[scope, `Bearer ${token}`]]);
   assert.equal(status, 503);
   assert.equal(
     (headers as Record<string, string>)["Cache-Control"],

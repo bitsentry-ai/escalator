@@ -65,7 +65,10 @@ test("protected begin persists the proof before sending start and retries identi
   const save = async (value) => saved.push(structuredClone(value));
   await assert.rejects(begin(session, send, save));
   await begin(session, send, save);
-  assert.equal(calls.filter(([path]) => path === "/preflight").length, 1);
+  assert.deepEqual(
+    calls.map(([path]) => path),
+    ["/preflight", "/start", "/start"],
+  );
   assert.deepEqual(calls[1], calls[2]);
   assert.equal(session.deploymentId, "deployment");
 });
@@ -76,20 +79,19 @@ test("an HTTP-200 blocked or malformed preflight never sends start", async () =>
     { decision: "allow" },
     null,
   ]) {
-    let calls = 0;
+    const sent = [];
     await assert.rejects(
       begin(
         state(),
         async (path) => {
-          calls++;
-          assert.equal(path, "/preflight");
+          sent.push(path);
           return result;
         },
         async () => {},
       ),
       /Coverage/,
     );
-    assert.equal(calls, 1);
+    assert.deepEqual(sent, ["/preflight"]);
   }
 });
 
@@ -116,10 +118,9 @@ test("a finish intent keeps its timestamp and outcome on retry and cannot be rew
     finish(session, "SUCCEEDED", send, save, () => event.occurredAt),
   );
   await finish(session, "SUCCEEDED", send, save, () => "2026-10-06T00:00:00Z");
-  assert.deepEqual(calls[0], calls[1]);
   await assert.rejects(finish(session, "FAILED", send, save));
   await assert.rejects(begin(session, send, save));
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls, [calls[0], calls[0]]);
 });
 
 test("transport retries byte-identical requests, refuses redirects and never includes a response body in an error", async () => {
@@ -136,7 +137,6 @@ test("transport retries byte-identical requests, refuses redirects and never inc
     async () => {},
   );
   assert.deepEqual(await send("/start", "key", event), started);
-  assert.equal(calls.length, 3);
   assert.ok(
     calls.every(
       ([, options]) =>
@@ -156,14 +156,14 @@ test("transport retries byte-identical requests, refuses redirects and never inc
 });
 
 test("transport bounds request and response bytes and does not trust malformed JSON", async () => {
-  let calls = 0;
   const token = `edp_${"a".repeat(43)}`;
-  const send = transport(base, token, async () => {
-    calls++;
-    return response({ value: "x".repeat(65536) });
-  });
-  await assert.rejects(send("/start", "key", { value: "x".repeat(8192) }));
-  assert.equal(calls, 0);
+  const send = transport(base, token, async () =>
+    response({ value: "x".repeat(65536) }),
+  );
+  await assert.rejects(
+    send("/start", "key", { value: "x".repeat(8192) }),
+    /byte limit/,
+  );
   await assert.rejects(send("/start", "key", event), /client limit/);
   const invalid = transport(
     base,
@@ -249,7 +249,15 @@ test("CLI resumes its private state, rejects a changed release and sends finish 
       "deployment",
     );
     await assert.rejects(main(["finish", "FAILED"], env, fetcher));
-    assert.equal(calls.length, 4);
+    assert.deepEqual(
+      calls.map(([url]) => url),
+      [
+        `${base}/preflight`,
+        `${base}/start`,
+        `${base}/start`,
+        `${base}/deployment/finish`,
+      ],
+    );
     assert.equal(
       (await readFile(env.ESCALATOR_STATE, "utf8")).includes(
         env.ESCALATOR_TOKEN,

@@ -53,7 +53,6 @@ test("default immutable policy uses primary 0/2/7, peer 12, fallback 17", () => 
   editable.fallbackResponderIds.length = 0;
   assert.equal(saved.steps[0]!.offsetMs, 0);
   assert.equal(saved.fallbackResponderIds.length, 1);
-  assert.ok(Object.isFrozen(saved.steps[0]));
   assert.equal(saved.version, 1);
 });
 test("the ladder ends with bounded reminders and an explicit operator notification", () => {

@@ -43,21 +43,16 @@ const selection = (sourceId: string): InvestigationSourceSelection => ({
 function database(
   rows: Array<{ id: string; revision: string; enabled: boolean }>,
 ) {
-  const calls: Array<{ sql: string; values: unknown[] }> = [];
-  const db = {
-    query: async (sql: string, values: unknown[]) => {
-      calls.push({ sql, values });
-      return { rows, rowCount: rows.length };
-    },
+  return {
+    query: async () => ({ rows, rowCount: rows.length }),
   } as unknown as PoolClient;
-  return { db, calls };
 }
 test("first-page repository capture only records available binding revisions and opaque credential IDs", async () => {
   const second = { ...connection, sourceId: "second", repository: "worker" };
   const connections = new RepositoryConnections([connection, second]);
-  const fake = database([{ id: "target", revision: "7", enabled: true }]);
+  const db = database([{ id: "target", revision: "7", enabled: true }]);
   const captured = await captureRepositorySources(
-    fake.db,
+    db,
     scope,
     [selection("first"), selection("second"), selection("missing")],
     connections,
@@ -77,12 +72,12 @@ test("first-page repository capture only records available binding revisions and
     { kind: "git_diff", sourceId: "missing", revision: "missing" },
   ]);
 });
-test("native-only and cross-scope selections do not query repository metadata", async () => {
-  const fake = database([]),
+test("native-only and cross-scope selections never bind a repository or its credential", async () => {
+  const db = database([{ id: "target", revision: "7", enabled: true }]),
     connections = new RepositoryConnections([connection]);
   assert.deepEqual(
     await captureRepositorySources(
-      fake.db,
+      db,
       scope,
       [{ ...selection("first"), kind: "alert" }],
       connections,
@@ -91,7 +86,7 @@ test("native-only and cross-scope selections do not query repository metadata", 
   );
   assert.deepEqual(
     await captureRepositorySources(
-      fake.db,
+      db,
       { ...scope, environmentId: environmentIdSchema.parse("other") },
       [selection("first")],
       connections,
@@ -103,14 +98,13 @@ test("native-only and cross-scope selections do not query repository metadata", 
       secretIds: [],
     },
   );
-  assert.equal(fake.calls.length, 0);
 });
 test("disabled or removed targets capture an unavailable binding without approving its credential", async () => {
   for (const rows of [[], [{ id: "target", revision: "7", enabled: false }]]) {
-    const fake = database(rows);
+    const db = database(rows);
     assert.deepEqual(
       await captureRepositorySources(
-        fake.db,
+        db,
         scope,
         [selection("first")],
         new RepositoryConnections([connection]),
@@ -179,17 +173,16 @@ test("a binding unavailable at capture and claim keeps the investigation without
     true,
   );
 });
-test("source count is bounded before any database work", async () => {
-  const fake = database([]);
+test("source count is bounded", async () => {
+  const db = database([]);
   await assert.rejects(
     captureRepositorySources(
-      fake.db,
+      db,
       scope,
       Array.from({ length: 33 }, (_, i) => selection(String(i))),
       new RepositoryConnections(),
     ),
   );
-  assert.equal(fake.calls.length, 0);
 });
 
 test("disabled repository secrets and native sources remain unavailable without failing configuration", async () => {

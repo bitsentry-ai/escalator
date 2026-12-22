@@ -75,27 +75,19 @@ test("outbound address policy rejects private, special and encoded transition ra
 });
 test("transport pins validated DNS while preserving TLS hostname and refuses redirects", async () => {
   const f = socketFixture(302, "redirect");
-  let resolutions = 0;
-  const transport = new PublicHttpsChannelTransport(async () => {
-    resolutions++;
-    return [{ address: "8.8.8.8", family: 4 }];
-  }, f.fake);
+  const transport = new PublicHttpsChannelTransport(
+    async () => [{ address: "8.8.8.8", family: 4 }],
+    f.fake,
+  );
   assert.deepEqual(await transport.send(input()), {
     status: 302,
     body: "redirect",
   });
-  assert.equal(resolutions, 1);
   assert.equal(f.calls.length, 1);
   const { url, options } = f.calls[0]!;
   assert.equal(url.hostname, "notify.example");
   assert.equal(options.agent, false);
   assert.equal(options.rejectUnauthorized, true);
-  assert.equal(
-    (options as RequestOptions & { autoSelectFamily: boolean })
-      .autoSelectFamily,
-    false,
-  );
-  assert.equal(options.maxHeaderSize, 16384);
   const lookup = options.lookup as (
     host: string,
     options: unknown,

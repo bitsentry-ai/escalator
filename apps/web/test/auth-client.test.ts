@@ -40,31 +40,25 @@ test("auth transport acquires CSRF first and never puts credentials in URLs", as
   );
 });
 test("failed mutations are not replayed automatically and the next attempt gets a fresh session", async () => {
-  let sessions = 0;
-  let mutations = 0;
+  const received: string[] = [];
   const fetcher: typeof fetch = async (url) => {
-    if (String(url).endsWith("session")) {
-      sessions++;
-      return response({ csrf, user: null });
-    }
-    mutations++;
-    return new Response("Forbidden", { status: 403 });
+    received.push(String(url));
+    return String(url).endsWith("session")
+      ? response({ csrf, user: null })
+      : new Response("Forbidden", { status: 403 });
   };
   const client = new LocalAuthClient(fetcher);
+  const attempt = ["/trpc/auth.session", "/trpc/auth.login"];
   await assert.rejects(client.login({ login: "owner", password: "password" }));
-  assert.equal(mutations, 1);
-  assert.equal(sessions, 1);
+  assert.deepEqual(received, attempt);
   await assert.rejects(client.login({ login: "owner", password: "password" }));
-  assert.equal(mutations, 2);
-  assert.equal(sessions, 2);
+  assert.deepEqual(received, [...attempt, ...attempt]);
 });
 test("logout discards the old CSRF token and internal error bodies stay private", async () => {
-  let sessions = 0;
+  const received: string[] = [];
   const fetcher: typeof fetch = async (url) => {
-    if (String(url).endsWith("session")) {
-      sessions++;
-      return response({ csrf, user: null });
-    }
+    received.push(String(url));
+    if (String(url).endsWith("session")) return response({ csrf, user: null });
     if (String(url).endsWith("logout")) return response({ ok: true });
     return new Response("sensitive-server-error", { status: 500 });
   };
@@ -75,7 +69,12 @@ test("logout discards the old CSRF token and internal error bodies stay private"
     client.login({ login: "owner", password: "password" }),
     (error) => error instanceof Error && !error.message.includes("sensitive"),
   );
-  assert.equal(sessions, 2);
+  assert.deepEqual(received, [
+    "/trpc/auth.session",
+    "/trpc/auth.logout",
+    "/trpc/auth.session",
+    "/trpc/auth.login",
+  ]);
 });
 test("the default transport calls the browser fetch as a plain function", async () => {
   const original = globalThis.fetch;
@@ -93,16 +92,16 @@ test("the default transport calls the browser fetch as a plain function", async 
     globalThis.fetch = original;
   }
 });
-test("a refused request reports its status, and an ended session is announced once", async () => {
+test("a refused request reports its status, and an ended session is read again once", async () => {
   let status = 409;
-  let refusals = 0;
-  const client = new LocalAuthClient(async (url) =>
-    String(url).endsWith("session") && status === 409
+  const received: string[] = [];
+  const client = new LocalAuthClient(async (url) => {
+    received.push(String(url));
+    return String(url).endsWith("session") && status === 409
       ? response({ csrf, user: null })
-      : new Response("private-body", { status }),
-  );
+      : new Response("private-body", { status });
+  });
   client.onRefused = () => {
-    refusals++;
     void client.session().catch(() => undefined);
   };
   const refused = (httpStatus: number) => ({
@@ -111,10 +110,15 @@ test("a refused request reports its status, and an ended session is announced on
   });
   await client.session();
   await assert.rejects(client.query("probes.get"), refused(409));
-  assert.equal(refusals, 0);
   status = 403;
   await assert.rejects(client.mutate("probes.update"), refused(403));
   status = 401;
   await assert.rejects(client.query("probes.get"), refused(401));
-  assert.equal(refusals, 1);
+  assert.deepEqual(received, [
+    "/trpc/auth.session",
+    "/trpc/probes.get",
+    "/trpc/probes.update",
+    "/trpc/auth.session",
+    "/trpc/probes.get",
+  ]);
 });

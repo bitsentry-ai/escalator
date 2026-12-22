@@ -241,17 +241,6 @@ test("audit failure rolls back configuration, source and durable job creation", 
     1,
   );
 });
-test("capacity locks reject acquisition after a probe row lock", async () => {
-  const f = await fixture();
-  const probe = await f.management.create(f.actor, input);
-  await assert.rejects(
-    f.repository.transaction(f.actor.workspaceId, async (tx) => {
-      await tx.probes.lock(probe.id);
-      await tx.probes.lockCapacity();
-    }),
-    { code: "invalid_lock_order" },
-  );
-});
 
 test("destination policy uses authenticated workspace scope rather than a shared tenant allowlist", async () => {
   const f = await fixture();

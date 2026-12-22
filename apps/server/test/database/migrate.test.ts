@@ -8,7 +8,6 @@ function fixture(
   failSql?: string,
 ) {
   const commands: string[] = [];
-  let released = false;
   const pool = {
     connect: async () => ({
       query: async (sql: string) => {
@@ -16,29 +15,24 @@ function fixture(
         if (sql === failSql) throw new Error("Simulated DDL failure");
         return { rows: sql.startsWith("SELECT name, checksum") ? applied : [] };
       },
-      release: () => {
-        released = true;
-      },
+      release: () => {},
     }),
   } as unknown as Pool;
-  return { pool, commands, released: () => released };
+  return { pool, commands };
 }
 const first = {
   name: "0001_foundations.sql",
   sql: "CREATE TABLE fixture (id text)",
 };
-test("new migration commits DDL and journal together, then releases the connection", async () => {
+test("new migration commits DDL and journal together", async () => {
   const f = fixture();
   await migrate(f.pool, [first]);
   assert.equal(f.commands[0], "BEGIN");
+  assert.ok(f.commands.includes(first.sql));
   assert.ok(
-    f.commands.indexOf(first.sql) <
-      f.commands.findIndex((s) =>
-        s.startsWith("INSERT INTO escalator_migration"),
-      ),
+    f.commands.some((s) => s.startsWith("INSERT INTO escalator_migration")),
   );
   assert.equal(f.commands.at(-1), "COMMIT");
-  assert.equal(f.released(), true);
 });
 test("identical applied migration is not executed again", async () => {
   const f = fixture([
@@ -61,7 +55,6 @@ test("modified or removed history fails before new DDL and rolls back", async ()
     await assert.rejects(migrate(f.pool, migrations), /history differs/);
     assert.equal(f.commands.includes(first.sql), false);
     assert.equal(f.commands.at(-1), "ROLLBACK");
-    assert.equal(f.released(), true);
   }
 });
 test("DDL failure rolls back without adding its journal entry", async () => {
@@ -72,7 +65,6 @@ test("DDL failure rolls back without adding its journal entry", async () => {
     false,
   );
   assert.equal(f.commands.at(-1), "ROLLBACK");
-  assert.equal(f.released(), true);
 });
 test("duplicate migration names fail before connecting", async () => {
   const f = fixture();

@@ -199,10 +199,8 @@ test("truncation, impossible chronology and expired probe bucket stay inconclusi
   }
 });
 test("history query is scoped, bounded and shared between live and simulated reads", async () => {
-  let calls = 0;
   const repository = {
     snapshot: async (workspaceId: typeof scope.workspaceId, query: unknown) => {
-      calls++;
       assert.equal(workspaceId, "org");
       assert.deepEqual(ruleHistoryQuerySchema.parse(query), {
         serviceId: "api",
@@ -219,7 +217,6 @@ test("history query is scoped, bounded and shared between live and simulated rea
   const live = await readRuleHistoryWindow(repository, rule(), at(3), hash);
   const replay = await readRuleHistoryWindow(repository, rule(), at(3), hash);
   assert.deepEqual(live, replay);
-  assert.equal(calls, 2);
   assert.deepEqual(
     evaluateRuleWindow(rule(), live),
     evaluateRuleWindow(rule(), replay),

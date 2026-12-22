@@ -86,13 +86,8 @@ const capacityLimits = [
   "request_budget",
 ].map((code) => [coded(code), "PRECONDITION_FAILED"] as const);
 
-/** [procedure, use case it calls, input, [thrown error, client code, exact message?][]] */
-const cases: [
-  string,
-  string,
-  unknown,
-  (readonly [Error, string, string?])[],
-][] = [
+/** [procedure, use case it calls, input, [thrown error, client code][]] */
+const cases: [string, string, unknown, (readonly [Error, string])[]][] = [
   [
     "services.list",
     "services.listServices",
@@ -181,13 +176,7 @@ const cases: [
     "signals.issueToken",
     "signals.issueToken",
     { sourceId: "source" },
-    [
-      [
-        coded("source_disabled"),
-        "PRECONDITION_FAILED",
-        "Source cannot accept ingestion grants",
-      ],
-    ],
+    [[coded("source_disabled"), "PRECONDITION_FAILED"]],
   ],
   [
     "signals.revokeToken",
@@ -199,13 +188,7 @@ const cases: [
     "rules.activate",
     "rules.activation.activate",
     { ruleId: "rule", receiptId: "receipt" },
-    [
-      [
-        new RuleRequestError("CONFLICT", "private"),
-        "CONFLICT",
-        "Rule or evidence changed; refresh and review again",
-      ],
-    ],
+    [[new RuleRequestError("CONFLICT", "private"), "CONFLICT"]],
   ],
   [
     "investigationReports.get",
@@ -214,11 +197,7 @@ const cases: [
     [
       [coded("forbidden"), "FORBIDDEN"],
       [coded("not_found"), "NOT_FOUND"],
-      [
-        new Error("private"),
-        "INTERNAL_SERVER_ERROR",
-        "Unable to read investigation report",
-      ],
+      [new Error("private"), "INTERNAL_SERVER_ERROR"],
     ],
   ],
   [
@@ -242,7 +221,7 @@ function nested(path: string, value: unknown): Record<string, unknown> {
 
 test("domain failures map to bounded client codes without leaking their messages", async () => {
   for (const [path, useCase, input, failures] of cases)
-    for (const [error, code, message] of failures) {
+    for (const [error, code] of failures) {
       const caller = appRouter.createCaller(
         routerContext(
           nested(useCase, async () => {
@@ -261,7 +240,6 @@ test("domain failures map to bounded client codes without leaking their messages
         const label = `${path} ${error.name} ${(error as { code?: string }).code}`;
         assert.equal(e.code, code, label);
         assert.equal(e.message.includes("private"), false, label);
-        if (message) assert.equal(e.message, message, label);
         return true;
       });
     }

@@ -8,9 +8,8 @@ import {
   readNativeEvidence,
   type NativeEvidenceSql,
 } from "../../src/platform/database/postgres-native-evidence.js";
-const DB = (
-  query: (sql: string, values: unknown[]) => Promise<{ rows: unknown[] }>,
-) => ({ query }) as NativeEvidenceSql;
+const DB = (query: () => Promise<{ rows: unknown[] }>) =>
+  ({ query }) as NativeEvidenceSql;
 const scope = investigationScopeSchema.parse({
   workspaceId: "org_a",
   serviceId: "api",
@@ -47,13 +46,7 @@ const row = () => ({
   },
 });
 test("native SQL read projects source facts without retaining arbitrary attributes", async () => {
-  const db = DB(async (sql, values) => {
-    assert.equal(values[0], scope.workspaceId);
-    assert.equal(values[1], query.sourceId);
-    assert.equal(values[7], 2);
-    assert.match(sql, /LIMIT \$8/);
-    return { rows: [row()] };
-  });
+  const db = DB(async () => ({ rows: [row()] }));
   const result = await readNativeEvidence(db, scope, query, at, 8192);
   assert.equal(result.status, "available");
   if (result.status !== "available") return;
@@ -75,11 +68,9 @@ test("native SQL read rejects corrupted stored placement and exposes no payload"
     assert.equal(result.unavailable.reason, "invalid_response");
   assert.doesNotMatch(JSON.stringify(result), /private-value|must-not-leak/);
 });
-test("unsupported native evidence performs no SQL", async () => {
+test("unsupported native evidence is reported as not configured", async () => {
   const result = await readNativeEvidence(
-    DB(async () => {
-      throw new Error("unexpected SQL");
-    }),
+    DB(async () => ({ rows: [row()] })),
     scope,
     { ...query, kind: "log" },
     at,

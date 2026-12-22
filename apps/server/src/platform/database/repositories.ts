@@ -8,12 +8,9 @@ import {
   replayCoverageQuerySchema,
   replayCoverageSnapshotSchema,
   replayRetentionPolicySchema,
-  ruleHistoryQuerySchema,
-  ruleHistorySnapshotSchema,
   signalTokenSchema,
   workspaceIdSchema,
   type ReplayCoverageQuery,
-  type RuleHistoryQuery,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
 import {
@@ -79,7 +76,6 @@ import {
   type RuleCatalogReadTransaction,
   type RuleCatalogRepository,
   type RuleCatalogTransaction,
-  type RuleHistoryRepository,
   type RuleLiveRepository,
   type RuleLiveTransaction,
   type RuleProposalRepository,
@@ -107,9 +103,7 @@ import {
   type ScopeOptions,
 } from "./scoped.js";
 import { withBoundedRulePool } from "./bounded-rule-pool.js";
-import { investigationTransaction } from "./investigation-transaction.js";
 import { coverageSql } from "./coverage-sql.js";
-import { ruleHistorySql } from "./rule-history-sql.js";
 import { postgresPagingStore } from "./postgres-paging.store.js";
 import { postgresConfigurationStore } from "./postgres-configuration.store.js";
 import { postgresSignalStore } from "./postgres-signals.store.js";
@@ -663,26 +657,6 @@ export class PostgresRuleCatalogReadRepository
     super(pool, (base, db, guard, scope) =>
       withRuleCatalogRead(base, postgresRuleCatalogReadStore(db, scope), guard),
     );
-  }
-}
-
-export class PostgresRuleHistoryRepository implements RuleHistoryRepository {
-  constructor(private readonly pool: Pool) {}
-  snapshot(scope: WorkspaceId, raw: RuleHistoryQuery) {
-    const query = ruleHistoryQuerySchema.parse(raw);
-    return investigationTransaction(this.pool, scope, async (db) => {
-      const result = await db.query(ruleHistorySql(query.kind), [
-        scope,
-        query.streamId,
-        query.serviceId,
-        query.environmentId,
-        query.startAt,
-        query.endAt,
-        query.visibleAt,
-      ]);
-      if (!result.rows[0]) throw new PersistenceError("not_found");
-      return ruleHistorySnapshotSchema.parse(result.rows[0].snapshot);
-    });
   }
 }
 

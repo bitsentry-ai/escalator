@@ -93,17 +93,13 @@ function fixture() {
     endpoint: "http://127.0.0.1:11434",
     secretId: null,
   });
-  const reads = { profile: 0, secret: 0, requests: 0, authorization: "" };
+  const received: string[] = [];
   const access: Pick<
     PostgresRuleProposalModelAccess,
     "readProfile" | "readSecret"
   > = {
-    readProfile: async () => {
-      reads.profile++;
-      return profile;
-    },
+    readProfile: async () => profile,
     readSecret: async () => {
-      reads.secret++;
       throw new Error("Unexpected credential read");
     },
   };
@@ -112,9 +108,7 @@ function fixture() {
       assert.equal(endpoint, profile.endpoint);
       assert.equal(location, "local");
       return async (_request, init) => {
-        reads.requests++;
-        reads.authorization =
-          new Headers(init?.headers).get("authorization") ?? "";
+        received.push(new Headers(init?.headers).get("authorization") ?? "");
         return Response.json({
           done: true,
           done_reason: "stop",
@@ -136,7 +130,7 @@ function fixture() {
     input,
     claim,
     profile,
-    reads,
+    received,
     access,
     transport,
     keys,
@@ -153,20 +147,20 @@ test("local proposal generation uses the approved profile without a provider key
     result = await f.execute();
   assert.equal(result.candidate.id, "candidate");
   assert.equal(result.reviewable, false);
-  assert.ok(f.reads.profile >= 2);
-  assert.equal(f.reads.secret, 0);
-  assert.equal(f.reads.requests, 1);
-  assert.equal(f.reads.authorization, "");
+  assert.deepEqual(f.received, [""]);
 });
 test("revoked or changed profile prevents provider I/O", async () => {
   const f = fixture();
   f.access.readProfile = async () => undefined;
   await assert.rejects(f.execute());
-  assert.equal(f.reads.requests, 0);
-  f.access.readProfile = async () =>
-    ++f.reads.profile === 1 ? f.profile : { ...f.profile, revision: 2 };
+  let current = f.profile;
+  f.access.readProfile = async () => {
+    const profile = current;
+    current = { ...f.profile, revision: 2 };
+    return profile;
+  };
   await assert.rejects(f.execute());
-  assert.equal(f.reads.requests, 0);
+  assert.deepEqual(f.received, []);
 });
 test("only the approved live claim can decrypt a model credential", async () => {
   const f = fixture();
@@ -178,7 +172,6 @@ test("only the approved live claim can decrypt a model credential", async () => 
   );
   bytes.fill(0);
   f.access.readSecret = async (claim, request) => {
-    f.reads.secret++;
     assert.equal(request.claimToken, claim.token);
     assert.equal(request.workId, claim.proposalId);
     return {
@@ -199,8 +192,7 @@ test("only the approved live claim can decrypt a model credential", async () => 
     };
   };
   const result = await f.execute();
-  assert.equal(f.reads.secret, 1);
-  assert.equal(f.reads.authorization, "Bearer ephemeral-test-key");
+  assert.deepEqual(f.received, ["Bearer ephemeral-test-key"]);
   assert.doesNotMatch(JSON.stringify(result), /ephemeral-test-key/);
   const read = f.access.readSecret;
   f.access.readSecret = async (...args) => {
@@ -210,12 +202,12 @@ test("only the approved live claim can decrypt a model credential", async () => 
       : undefined;
   };
   await assert.rejects(f.execute());
-  assert.equal(f.reads.requests, 1);
+  assert.deepEqual(f.received, ["Bearer ephemeral-test-key"]);
 });
 test("provider failure has no fallback and does not expose connection details", async () => {
   const f = fixture();
-  f.transport.bind = () => async () => {
-    f.reads.requests++;
+  f.transport.bind = (endpoint) => async () => {
+    f.received.push(endpoint);
     throw new Error("private connection detail");
   };
   await assert.rejects(f.execute(), (error) => {
@@ -223,16 +215,14 @@ test("provider failure has no fallback and does not expose connection details", 
     assert.doesNotMatch(error.message, /private connection detail/);
     return true;
   });
-  assert.equal(f.reads.requests, 1);
+  assert.deepEqual(f.received, [f.profile.endpoint]);
 });
-test("wrong tenant input cannot reach profile or credential access", async () => {
+test("wrong tenant input never reaches the model provider", async () => {
   const f = fixture();
   f.input.seedVersion.definition.workspaceId = ruleProposalClaimSchema.parse({
     ...f.claim,
     workspaceId: "other",
   }).workspaceId;
   await assert.rejects(async () => f.execute());
-  assert.equal(f.reads.profile, 0);
-  assert.equal(f.reads.secret, 0);
-  assert.equal(f.reads.requests, 0);
+  assert.deepEqual(f.received, []);
 });

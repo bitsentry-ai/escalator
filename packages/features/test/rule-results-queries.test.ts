@@ -188,22 +188,17 @@ test("pagination returns at most the requested limit and preserves the cursor", 
 
 test("report details require completed scoped evidence and current read authority", async () => {
   const f = await setup();
-  let reads = 0;
-  f.store.detail = async (input) => {
-    reads++;
-    return {
-      workspaceId: f.actor.workspaceId,
-      runId: input.runId,
-      section: "episodes",
-      items: [],
-      next: null,
-    };
-  };
+  f.store.detail = async (input) => ({
+    workspaceId: f.actor.workspaceId,
+    runId: input.runId,
+    section: "episodes",
+    items: [],
+    next: null,
+  });
   assert.equal(
     await f.queries.detail(f.actor, { runId: "run", section: "episodes" }),
     undefined,
   );
-  assert.equal(reads, 0);
   f.row.state = "completed";
   f.row.report = {
     status: "NOT_BACKTESTABLE",

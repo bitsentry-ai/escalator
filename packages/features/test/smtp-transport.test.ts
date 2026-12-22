@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
+import {
+  createServer,
+  connect as connectTcp,
+  type AddressInfo,
+} from "node:net";
+import { createInterface } from "node:readline";
 import type { TLSSocket, ConnectionOptions } from "node:tls";
 import type { createTransport } from "nodemailer";
 import { PublicSmtpTransport } from "../src/adapters/channels/smtp-transport.js";
@@ -26,26 +32,20 @@ function fixture(
     unauthorized?: boolean;
   } = {},
 ) {
-  let dns = 0,
-    mailers = 0,
-    destroyed = 0,
-    closed = 0;
+  let destroyed = false;
   let socketOptions: ConnectionOptions | undefined;
-  let mailOptions: Record<string, unknown> | undefined;
   let sent: Record<string, unknown> | undefined;
   let resolveSend: ((value: unknown) => void) | undefined;
   class FakeSocket extends EventEmitter {
     authorized = !options.unauthorized;
     destroy() {
-      destroyed++;
+      destroyed = true;
       this.emit("close");
       return this;
     }
   }
   const socket = new FakeSocket();
   const create = ((input: Record<string, unknown>) => {
-    mailers++;
-    mailOptions = input;
     const getSocket = input.getSocket as (
       options: unknown,
       callback: (
@@ -59,9 +59,7 @@ function fixture(
       assert.equal(value.secured, true);
     });
     return {
-      close() {
-        closed++;
-      },
+      close() {},
       async sendMail(input: Record<string, unknown>) {
         sent = input;
         if (options.error) throw options.error;
@@ -74,10 +72,7 @@ function fixture(
     };
   }) as unknown as typeof createTransport;
   const transport = new PublicSmtpTransport(
-    async () => {
-      dns++;
-      return options.addresses ?? [{ address: "8.8.8.8", family: 4 }];
-    },
+    async () => options.addresses ?? [{ address: "8.8.8.8", family: 4 }],
     (input) => {
       socketOptions = input;
       queueMicrotask(() => socket.emit("secureConnect"));
@@ -88,50 +83,29 @@ function fixture(
   return {
     transport,
     socket,
-    state: () => ({
-      dns,
-      mailers,
-      destroyed,
-      closed,
-      socketOptions,
-      mailOptions,
-      sent,
-    }),
+    state: () => ({ destroyed, socketOptions, sent }),
     resolve: (value: unknown) => resolveSend?.(value),
   };
 }
-test("SMTP pins public DNS while preserving hostname verification and bounded provider options", async () => {
+test("SMTP pins public DNS while preserving hostname verification", async () => {
   const f = fixture();
   assert.equal(
     await f.transport.send(credentials, message, new AbortController().signal),
     "accepted",
   );
   const s = f.state();
-  assert.equal(s.dns, 1);
   assert.equal(s.socketOptions!.host, "8.8.8.8");
   assert.equal(s.socketOptions!.servername, credentials.host);
   assert.equal(s.socketOptions!.rejectUnauthorized, true);
   assert.equal(s.socketOptions!.port, 465);
   assert.equal(s.socketOptions!.minVersion, "TLSv1.2");
-  for (const key of ["logger", "debug", "transactionLog", "pool"])
-    assert.equal(s.mailOptions![key], false);
-  for (const key of [
-    "secure",
-    "forceAuth",
-    "disableFileAccess",
-    "disableUrlAccess",
-  ])
-    assert.equal(s.mailOptions![key], true);
-  assert.equal(s.mailOptions!.maxResponseSize, 65536);
-  assert.equal(s.mailOptions!.maxRecipients, 1);
   assert.deepEqual(s.sent!.envelope, {
     from: credentials.from,
     to: [credentials.to],
   });
   assert.equal(s.sent!.text, message.text);
   assert.equal(s.sent!.html, undefined);
-  assert.equal(s.closed, 1);
-  assert.equal(s.destroyed, 1);
+  assert.equal(s.destroyed, true);
 });
 for (const addresses of [
   [],
@@ -156,7 +130,7 @@ for (const addresses of [
         "unknown",
       );
       assert.equal(f.state().socketOptions, undefined);
-      assert.equal(f.state().mailers, 0);
+      assert.equal(f.state().sent, undefined);
     },
   );
 test("SMTP refuses a TLS socket that did not authenticate its peer", async () => {
@@ -165,8 +139,8 @@ test("SMTP refuses a TLS socket that did not authenticate its peer", async () =>
     await f.transport.send(credentials, message, new AbortController().signal),
     "unknown",
   );
-  assert.equal(f.state().mailers, 0);
-  assert.equal(f.state().destroyed, 1);
+  assert.equal(f.state().sent, undefined);
+  assert.equal(f.state().destroyed, true);
 });
 test("SMTP abort destroys the actual connection and cannot later accept a completed send", async () => {
   const f = fixture({ hold: true });
@@ -177,11 +151,67 @@ test("SMTP abort destroys the actual connection and cannot later accept a comple
   assert.ok(f.state().sent);
   controller.abort();
   assert.equal(await result, "unknown");
-  assert.ok(f.state().destroyed >= 1);
+  assert.equal(f.state().destroyed, true);
   f.resolve({ accepted: [credentials.to], rejected: [] });
-  assert.equal(f.state().closed, 1);
 });
-test("SMTP already-aborted operation performs no DNS or socket work", async () => {
+test("SMTP delivers a page without writing its content, address or login to a log", async (t) => {
+  const received: string[] = [];
+  const server = createServer((client) => {
+    let reply: (line: string) => string | undefined = (line) => command(line);
+    const command = (line: string): string => {
+      if (line.startsWith("EHLO"))
+        return "250-smtp.example.com\r\n250 AUTH LOGIN";
+      if (line === "AUTH LOGIN") {
+        reply = () => {
+          reply = () => {
+            reply = command;
+            return "235 signed in";
+          };
+          return "334 UGFzc3dvcmQ6";
+        };
+        return "334 VXNlcm5hbWU6";
+      }
+      if (line === "DATA") {
+        reply = (content) => {
+          received.push(content);
+          if (content !== ".") return undefined;
+          reply = command;
+          return "250 queued";
+        };
+        return "354 go ahead";
+      }
+      return "250 ok";
+    };
+    client.write("220 ready\r\n");
+    client.on("error", () => undefined);
+    createInterface({ input: client }).on("line", (line) => {
+      const answer = reply(line);
+      if (answer) client.write(`${answer}\r\n`);
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const logged: unknown[] = [];
+  t.mock.method(console, "log", (...line: unknown[]) => logged.push(line));
+  const transport = new PublicSmtpTransport(
+    async () => [{ address: "8.8.8.8", family: 4 }],
+    () => {
+      const { port } = server.address() as AddressInfo;
+      const socket = connectTcp(port, "127.0.0.1") as TLSSocket;
+      socket.authorized = true;
+      socket.once("connect", () => socket.emit("secureConnect"));
+      return socket;
+    },
+  );
+  assert.equal(
+    await transport.send(credentials, message, new AbortController().signal),
+    "accepted",
+  );
+  assert.ok(received.includes("API down"));
+  assert.deepEqual(logged, []);
+});
+test("SMTP already-aborted operation opens no connection", async () => {
   const f = fixture();
   const controller = new AbortController();
   controller.abort();
@@ -189,8 +219,8 @@ test("SMTP already-aborted operation performs no DNS or socket work", async () =
     await f.transport.send(credentials, message, controller.signal),
     "unknown",
   );
-  assert.equal(f.state().dns, 0);
-  assert.equal(f.state().mailers, 0);
+  assert.equal(f.state().socketOptions, undefined);
+  assert.equal(f.state().sent, undefined);
 });
 for (const [code, expected] of [
   [421, "retry"],

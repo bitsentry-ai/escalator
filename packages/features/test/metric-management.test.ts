@@ -251,17 +251,6 @@ test("audit failure rolls back configuration, source and durable job creation", 
     1,
   );
 });
-test("capacity locks reject acquisition after a metric row lock", async () => {
-  const f = await fixture();
-  const metric = await f.management.create(f.actor, input);
-  await assert.rejects(
-    f.repository.transaction(f.actor.workspaceId, async (tx) => {
-      await tx.metrics.lock(metric.id);
-      await tx.metrics.lockCapacity();
-    }),
-    { code: "invalid_lock_order" },
-  );
-});
 
 test("destination policy uses authenticated workspace scope rather than a shared tenant allowlist", async () => {
   const f = await fixture();

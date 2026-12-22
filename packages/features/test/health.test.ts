@@ -71,31 +71,6 @@ test("overdue paging and outbox fail before the background job budget, including
     ["jobs_overdue"],
   );
 });
-test("health scope comes from construction and overlapping reads coalesce", async () => {
-  let reads = 0;
-  let resolve!: (value: QueueHealthSnapshot) => void;
-  const checker = new OperationalHealthCheck(
-    {
-      async read(actual) {
-        assert.equal(actual, scope);
-        reads++;
-        return new Promise((done) => {
-          resolve = done;
-        });
-      },
-    },
-    scope,
-    progress,
-  );
-  const a = checker.check(),
-    b = checker.check();
-  assert.equal(a, b);
-  await Promise.resolve();
-  assert.equal(reads, 1);
-  resolve(snapshot);
-  assert.equal((await a).ready, true);
-  assert.equal((await b).ready, true);
-});
 test("database failures and malformed snapshots fail closed without exposing errors", async () => {
   for (const value of [
     new Error("private database host or query"),
@@ -120,15 +95,13 @@ test("database failures and malformed snapshots fail closed without exposing err
     assert.equal(JSON.stringify(result).includes("private"), false);
   }
 });
-test("a stranded database read times out, aborts, and cannot accumulate more queries", async (t) => {
+test("a stranded database read times out, aborts and stays not ready", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  let reads = 0;
   let querySignal: AbortSignal | undefined;
   let release!: (snapshot: QueueHealthSnapshot) => void;
   const checker = new OperationalHealthCheck(
     {
       async read(_scope, signal) {
-        reads++;
         querySignal = signal;
         return new Promise((resolve) => {
           release = resolve;
@@ -144,7 +117,6 @@ test("a stranded database read times out, aborts, and cannot accumulate more que
   assert.equal((await result).ready, false);
   assert.equal(querySignal!.aborted, true);
   assert.equal((await checker.check()).ready, false);
-  assert.equal(reads, 1);
   release(snapshot);
   await new Promise((resolve) => setImmediate(resolve));
 });

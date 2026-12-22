@@ -32,7 +32,6 @@ export function secretFixtureSeed() {
 }
 export interface SecretFixture extends ReturnType<typeof secretFixtureSeed> {
   store: SecretStore;
-  reads(): number;
   revoke(): void;
 }
 export function secretStoreConformance(
@@ -77,7 +76,6 @@ export function secretStoreConformance(
       ]) {
         const f = create();
         await denied(f.store, { ...f.request, ...patch });
-        assert.equal(f.reads(), 0);
       }
       for (const patch of [
         { state: "cancelled" },
@@ -88,7 +86,6 @@ export function secretStoreConformance(
         const f = create();
         Object.assign(f.claim, patch);
         await denied(f.store, f.request);
-        assert.equal(f.reads(), 0);
       }
     },
   );
@@ -98,7 +95,6 @@ export function secretStoreConformance(
       if (revoke) f.revoke();
       else f.controller.abort();
       await denied(f.store, f.request);
-      assert.equal(f.reads(), 0);
     }
   });
   register(

@@ -257,6 +257,18 @@ for (const queue of ["job", "outbox"] as const) {
           newOnly.withSecret(request, async () => true),
           { code: "secret_unavailable" },
         );
+        const paging = await writer.create(
+          actor,
+          "paging",
+          Buffer.from("paging-value"),
+          "webhook",
+        );
+        assert.deepEqual((await writer.list(actor, {})).items, [
+          { id: active.id, name: "active" },
+        ]);
+        assert.deepEqual((await writer.list(actor, {}, true)).items, [
+          { id: paging.id, name: "paging", channel: "webhook" },
+        ]);
         assert.equal(
           await newOnly.withSecret(
             { ...request, secretId: active.id },

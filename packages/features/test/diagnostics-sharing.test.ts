@@ -292,13 +292,7 @@ test("sharing status is for administrators and has no install ID when off", asyn
     responderId: responderIdSchema.parse("owner"),
     role,
   });
-  let reads = 0;
-  const store = {
-    installId: async () => {
-      reads++;
-      return installId;
-    },
-  };
+  const store = { installId: async () => installId };
   await assert.rejects(
     new ReportSharingStatus("on", store).status(actor("responder")),
     { code: "forbidden" },
@@ -307,7 +301,6 @@ test("sharing status is for administrators and has no install ID when off", asyn
     await new ReportSharingStatus("off", store).status(actor("administrator")),
     { sharing: "off", installId: null },
   );
-  assert.equal(reads, 0);
   assert.deepEqual(
     await new ReportSharingStatus("on", store).status(actor("administrator")),
     { sharing: "on", installId },

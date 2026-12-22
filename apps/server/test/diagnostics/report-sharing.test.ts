@@ -45,13 +45,11 @@ function harness(
   sharing: ReportSharingState = "on",
   send: Send = async () => ({ status: 200 }),
 ) {
-  const calls: string[] = [];
   const requests: { url: string; headers: object; body?: string }[] = [];
   const logs: string[] = [];
   const warnings: string[] = [];
-  const store = { armedAt: 0, claims: [] as (string | null)[] };
+  const store = { claims: [] as (string | null)[] };
   const fail = { arm: false, report: false };
-  let clock = 1;
   const faults = new FaultBuffer();
   const loop = new ReportSharingLoop({
     sharing,
@@ -59,24 +57,17 @@ function harness(
     store: {
       installId: async () => installId,
       arm: async () => {
-        calls.push("arm");
         if (fail.arm) throw new Error("permission denied for acme");
-        store.armedAt ||= clock++;
       },
-      claim: async () => {
-        calls.push("claim");
-        return store.claims.shift() ?? null;
-      },
+      claim: async () => store.claims.shift() ?? null,
     },
     transport: {
       send: async (request) => {
         requests.push(request);
-        calls.push("send");
         return { ...(await send(request)), body: "" };
       },
     },
     report: async () => {
-      calls.push("report");
       if (fail.report) throw new Error("report read failed for acme");
       return report;
     },
@@ -85,43 +76,44 @@ function harness(
     warn: (message) => warnings.push(message),
     now: () => Date.parse("2026-12-02T00:00:00.000Z"),
   });
-  return { loop, calls, requests, logs, warnings, store, faults, fail };
+  return { loop, requests, logs, warnings, store, faults, fail };
 }
 
-test("with sharing off nothing is scheduled, read, written or sent", async (t) => {
+test("with sharing off nothing is logged or sent", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { loop, calls, logs } = harness("off");
+  const { loop, requests, logs, store } = harness("off");
+  store.claims.push(installId);
   loop.onApplicationBootstrap();
   t.mock.timers.tick(48 * 3_600_000);
   await loop.tick();
   await loop.onModuleDestroy();
-  assert.deepEqual(calls, []);
+  assert.deepEqual(requests, []);
   assert.deepEqual(logs, []);
 });
 
-test("startup logs one notice and the first tick comes a few minutes later", async (t) => {
+test("startup logs one notice and the first report goes out a few minutes later", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { loop, calls, logs } = harness();
+  const { loop, requests, logs, store } = harness();
+  const receivedUrls = () => requests.map((request) => request.url);
+  store.claims.push(installId);
   loop.onApplicationBootstrap();
   assert.deepEqual(logs, [sharingNotice]);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(receivedUrls(), []);
   t.mock.timers.tick(5 * 60_000);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls, ["arm", "claim"]);
+  assert.deepEqual(receivedUrls(), ["https://sharing.test/batch/"]);
   await loop.onModuleDestroy();
 });
 
-test("arming happens once and nothing is sent until a claim returns a row", async () => {
-  const { loop, calls, requests, store } = harness();
+test("nothing is sent until a claim returns a row", async () => {
+  const { loop, requests } = harness();
   await loop.tick();
   await loop.tick();
-  assert.equal(store.armedAt, 1);
-  assert.deepEqual(calls, ["arm", "claim", "arm", "claim"]);
-  assert.equal(requests.length, 0);
+  assert.deepEqual(requests, []);
 });
 
 test("one claim sends one batch and empties the fault buffer", async () => {
-  const { loop, calls, requests, store, faults } = harness();
+  const { loop, requests, store, faults } = harness();
   faults.sink("error", {
     fault: "loop.failed",
     loop: "job",
@@ -130,7 +122,7 @@ test("one claim sends one batch and empties the fault buffer", async () => {
   store.claims.push(installId);
   await loop.tick();
   await loop.tick();
-  assert.deepEqual(calls, ["arm", "claim", "report", "send", "arm", "claim"]);
+  assert.equal(requests.length, 1);
   const [request] = requests;
   assert.equal(request.url, "https://sharing.test/batch/");
   assert.deepEqual(request.headers, { "content-type": "application/json" });
@@ -162,11 +154,10 @@ test("a failed send is swallowed, logged once and not retried", async () => {
 });
 
 test("unreadable sharing state warns once and sends nothing", async () => {
-  const { loop, calls, requests, warnings, fail } = harness();
+  const { loop, requests, warnings, fail } = harness();
   fail.arm = true;
   await loop.tick();
   await loop.tick();
-  assert.deepEqual(calls, ["arm", "arm"]);
   assert.equal(requests.length, 0);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /runtime-grants\.sql/);

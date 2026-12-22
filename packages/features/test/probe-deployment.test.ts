@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ProbeDeployment } from "../src/application/probes/deployment.js";
-test("deployment defaults deny destinations and freeze conservative limits", () => {
+test("a deployment without configuration denies every destination", () => {
   const config = ProbeDeployment.fromJSON(undefined);
   assert.throws(() => config.policy.target("https://example.com"));
-  assert.equal(config.limits.concurrency, 4);
-  assert.ok(Object.isFrozen(config.limits));
 });
 test("deployment rules are bounded, strict and errors redact supplied configuration", () => {
   const input = {

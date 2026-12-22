@@ -58,8 +58,6 @@ export async function settingsFixture() {
     sources: true,
     secret: true,
     failAudit: false,
-    sourceChecks: 0,
-    secretChecks: 0,
   };
   const repository: InvestigationSettingsRepository = {
     transaction: (workspace, work) =>
@@ -82,14 +80,8 @@ export async function settingsFixture() {
                   v.profile.scope.environmentId === s.environmentId,
               ),
             ),
-          authorizeSources: async () => {
-            policy.sourceChecks++;
-            return policy.sources;
-          },
-          authorizeSecret: async () => {
-            policy.secretChecks++;
-            return policy.secret;
-          },
+          authorizeSources: async () => policy.sources,
+          authorizeSecret: async () => policy.secret,
           put: async (value, expected) => {
             const current = local().find(
               (v) => v.profile.id === value.profile.id,

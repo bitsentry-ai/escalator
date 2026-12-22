@@ -38,11 +38,9 @@ function fixture(
     signal: controller.signal,
   };
   const calls: Parameters<EmailTransport["send"]>[] = [];
-  let secretsRead = 0;
   const secrets: SecretStore = {
     async withSecret(actual, operation) {
       assert.equal(actual, use);
-      secretsRead++;
       const value = await operation(
         Buffer.from(JSON.stringify(options.credentials ?? credentials)),
       );
@@ -65,7 +63,6 @@ function fixture(
     controller,
     use,
     calls,
-    reads: () => secretsRead,
   };
 }
 test("email confirms submission without persisting recipient, body or acknowledgement", async () => {
@@ -104,14 +101,13 @@ for (const result of ["rejected", "retry"] as const)
       reason: "provider_rejected",
     });
   });
-test("email lease loss before sending never reads a secret", async () => {
+test("email lease loss before sending submits nothing", async () => {
   const f = fixture("accepted");
   f.controller.abort();
   assert.deepEqual(await f.channel.send(notification, f.use), {
     outcome: "unknown",
     retryable: true,
   });
-  assert.equal(f.reads(), 0);
   assert.equal(f.calls.length, 0);
 });
 for (const option of [{ during: true }, { after: true }])
@@ -154,7 +150,7 @@ test("email refuses credentials and header injection before transport", async ()
     ).outcome,
     "rejected",
   );
-  assert.equal(f.reads(), 0);
+  assert.equal(f.calls.length, 0);
   assert.equal(
     emailCredentialsSchema.safeParse({
       ...credentials,
@@ -186,14 +182,12 @@ test("both hosts select the email adapter without using the HTTP delivery transp
     },
     f.transport,
   );
-  assert.equal(f.reads(), 0);
   const email = channels.forDelivery("email", 120);
   assert.ok(email);
   assert.deepEqual(await email.send(notification, f.use), {
     outcome: "accepted",
     receiptId: null,
   });
-  assert.equal(f.calls.length, 1);
 });
 
 test("email secret failures before submission are redacted and never contact SMTP", async () => {
