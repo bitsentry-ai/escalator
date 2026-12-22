@@ -136,7 +136,7 @@ test("a failed peek falls back to claiming and reports every queue", async (t) =
   work.start();
   t.after(() => work.stop());
   await until(() => errors.length === 11);
-  assert.deepEqual(work.progress().laneAgeMs, [null, null]);
+  assert.deepEqual(work.progress().laneAgeMs, Array(9).fill(null));
   await work.stop();
   assert.deepEqual(claimed.sort(), ["job", ...sends]);
   assert.deepEqual(errors.sort(), ["job", "job", "outbox", ...sends]);
