@@ -10,6 +10,7 @@ import {
 } from "../../contracts/index.js";
 import {
   repositoryConnectionSchema,
+  sameScope,
   type RepositoryConnection,
 } from "./connections.js";
 import {
@@ -39,16 +40,8 @@ export function repositoryComparisonFromDeployments(
       query = evidenceQuerySchema.parse(queryInput),
       connection = repositoryConnectionSchema.parse(connectionInput),
       asOf = utcTimestampSchema.parse(asOfInput);
-    const same = (value: {
-      workspaceId: string;
-      serviceId: string;
-      environmentId: string;
-    }) =>
-      value.workspaceId === scope.workspaceId &&
-      value.serviceId === scope.serviceId &&
-      value.environmentId === scope.environmentId;
     if (
-      !same(connection.scope) ||
+      !sameScope(connection.scope, scope) ||
       !connection.enabled ||
       query.kind !== "git_diff" ||
       query.sourceId !== connection.sourceId
@@ -64,8 +57,8 @@ export function repositoryComparisonFromDeployments(
     const head = rowSchema.parse(headInput),
       base = rowSchema.parse(baseInput);
     if (
-      !same(head.record) ||
-      !same(base.record) ||
+      !sameScope(head.record, scope) ||
+      !sameScope(base.record, scope) ||
       head.targetId !== connection.targetId ||
       base.targetId !== connection.targetId
     )

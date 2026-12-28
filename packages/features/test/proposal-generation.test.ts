@@ -327,7 +327,15 @@ test("cancellation invalidates a live claim and caught transaction errors still 
   const f = await setup(),
     row = await f.useCase.request(f.actor, f.request),
     claim = await f.claim(row);
-  assert.equal((await f.useCase.cancel(f.actor, row.id)).status, "cancelled");
+  await f.repository.transaction(f.actor.workspaceId, async (tx) => {
+    const live = await tx.proposals.lock(row.id);
+    assert.ok(live);
+    await tx.proposals.save(
+      { ...live, revision: live.revision + 1, status: "cancelled" },
+      live.revision,
+    );
+    await tx.proposals.releaseClaim(row.id);
+  });
   assert.equal(await f.useCase.complete(claim, f.candidate(row)), false);
   await assert.rejects(
     f.repository.transaction(f.actor.workspaceId, async (tx) => {

@@ -13,7 +13,11 @@ import {
 } from "./identity.js";
 import { utcTimestampSchema } from "./entities.js";
 
-import { storableText, unicodeMessage } from "./text.js";
+import {
+  storableText,
+  unicodeMessage,
+  withoutControlCharacters,
+} from "./text.js";
 
 /** Hosts enforce this byte limit while reading, before JSON parsing. */
 export const SIGNAL_INGRESS_MAX_BYTES = 256 * 1024;
@@ -23,11 +27,7 @@ const externalKey = z
   .max(256)
   .refine(storableText, unicodeMessage)
   .refine(
-    (value) =>
-      [...value].every(
-        (character) =>
-          character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127,
-      ),
+    withoutControlCharacters,
     "Event keys cannot contain control characters",
   );
 const attribute = z.strictObject({

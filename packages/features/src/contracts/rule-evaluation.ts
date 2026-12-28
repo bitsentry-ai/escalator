@@ -26,4 +26,3 @@ export const ruleEvaluationSealSchema = z
       compareUtcTimestamps(s.firstDecisionAt, s.lastDecisionAt) <= 0,
     "Invalid held-out seal range",
   );
-export type RuleEvaluationSeal = z.infer<typeof ruleEvaluationSealSchema>;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { storableText, unicodeMessage } from "./text.js";
+import { secretNameSchema } from "./monitoring-credentials.js";
 /** The canonical model credential is an HTTP bearer bundle compatible with the host broker. */
 export const modelKeyBundleSchema = z.strictObject({
   token: z
@@ -9,7 +9,7 @@ export const modelKeyBundleSchema = z.strictObject({
     .regex(/^[\x21-\x7e]+$/),
 });
 export const createModelSecretSchema = z.strictObject({
-  name: z.string().trim().min(1).max(120).refine(storableText, unicodeMessage),
+  name: secretNameSchema,
   credentials: z.strictObject({ key: modelKeyBundleSchema.shape.token }),
 });
 export type CreateModelSecretInput = z.input<typeof createModelSecretSchema>;

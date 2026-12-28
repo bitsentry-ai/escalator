@@ -7,6 +7,7 @@ import {
   responderIdSchema,
 } from "./identity.js";
 import { utcTimestampSchema } from "./entities.js";
+import { pagingChannelSchema } from "./contact.js";
 import { pagePolicySchema } from "./page-policy.js";
 
 const scoped = { id: opaqueIdSchema, workspaceId: workspaceIdSchema };
@@ -100,7 +101,7 @@ export const recipientDeliverySchema = z.strictObject({
   contactId: opaqueIdSchema,
   /** Frozen opaque credential reference. */
   secretId: opaqueIdSchema,
-  channel: z.enum(["pushover", "webhook", "ntfy", "slack", "discord", "email"]),
+  channel: pagingChannelSchema,
   createdAt: utcTimestampSchema,
 });
 

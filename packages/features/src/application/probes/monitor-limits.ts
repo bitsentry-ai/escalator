@@ -19,18 +19,34 @@ export const defaultMonitorLimits: Readonly<MonitorLimits> = Object.freeze({
   maxConfigured: 500,
   concurrency: 4,
 });
-export type CapacityLimitCode =
-  | "configured_limit"
-  | "active_limit"
-  | "request_budget";
-export function assertWithinMonitorLimits(
-  summary: CapacitySummary,
+export class MonitorCapacityError extends Error {
+  constructor(
+    readonly code: "configured_limit" | "active_limit" | "request_budget",
+  ) {
+    super(code);
+  }
+}
+/** `requestUnits` is what the candidate costs against the request budget while it is enabled. */
+export async function assertMonitorCapacity(
+  store: {
+    lockCapacity(): Promise<void>;
+    capacitySummary(excludeId: string): Promise<CapacitySummary>;
+  },
+  candidate: { id: string; enabled: boolean },
+  requestUnits: number,
   limits: MonitorLimits,
-  onExceeded: (code: CapacityLimitCode) => never,
-): void {
-  if (summary.count > limits.maxConfigured) onExceeded("configured_limit");
-  if (summary.active > limits.maxActive) onExceeded("active_limit");
-  if (summary.units > limits.concurrency * 800) onExceeded("request_budget");
+): Promise<void> {
+  await store.lockCapacity();
+  const existing = await store.capacitySummary(candidate.id);
+  if (existing.count + 1 > limits.maxConfigured)
+    throw new MonitorCapacityError("configured_limit");
+  if (existing.active + (candidate.enabled ? 1 : 0) > limits.maxActive)
+    throw new MonitorCapacityError("active_limit");
+  if (
+    existing.units + (candidate.enabled ? requestUnits : 0) >
+    limits.concurrency * 800
+  )
+    throw new MonitorCapacityError("request_budget");
 }
 const monitorDeploymentSchema = z.strictObject({
   destinations: z.strictObject({
@@ -46,18 +62,20 @@ const monitorDeploymentSchema = z.strictObject({
   }),
   limits: monitorLimitsSchema.default({ ...defaultMonitorLimits }),
 });
-export function parseMonitorDeployment(
-  subject: "probe" | "metric",
-  input: unknown = { destinations: { hosts: [], privateCidrs: [] } },
-): { policy: ProbeDestinationPolicy; limits: Readonly<MonitorLimits> } {
-  try {
-    const value = monitorDeploymentSchema.parse(input);
-    return {
-      policy: new ProbeDestinationPolicy(value.destinations),
-      limits: Object.freeze(value.limits),
-    };
-  } catch {
-    throw new Error(`Invalid ${subject} deployment configuration`);
+export abstract class MonitorDeployment {
+  readonly policy: ProbeDestinationPolicy;
+  readonly limits: Readonly<MonitorLimits>;
+  constructor(
+    subject: "probe" | "metric",
+    input: unknown = { destinations: { hosts: [], privateCidrs: [] } },
+  ) {
+    try {
+      const value = monitorDeploymentSchema.parse(input);
+      this.policy = new ProbeDestinationPolicy(value.destinations);
+      this.limits = Object.freeze(value.limits);
+    } catch {
+      throw new Error(`Invalid ${subject} deployment configuration`);
+    }
   }
 }
 export function parseMonitorDeploymentJson(

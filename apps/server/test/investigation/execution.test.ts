@@ -5,7 +5,7 @@ import {
   modelProfileSchema,
   type BoundedModelHttp,
 } from "@bitsentry-escalator/features/investigation";
-import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
+import { testKeyRing } from "../support/key-ring.js";
 import {
   standaloneInvestigationExecution,
   type StandaloneInvestigationAccess,
@@ -54,11 +54,7 @@ function fixture(fail = false) {
       };
     },
   };
-  const keys = SecretKeyRing.parse({
-    version: 1,
-    activeKeyId: "test",
-    keys: { test: Buffer.alloc(32, 7).toString("base64") },
-  });
+  const keys = testKeyRing();
   return {
     ...sample,
     requests,

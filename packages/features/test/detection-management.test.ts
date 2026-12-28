@@ -8,12 +8,10 @@ import {
   writeDetectionBindingSchema,
   type Actor,
 } from "../src/contracts/index.js";
-import {
-  DetectionManagement,
-  type DetectionRepository,
-} from "../src/application/index.js";
+import { DetectionManagement } from "../src/application/index.js";
 import { MemoryDetectionRepository } from "./conformance/memory-detection.js";
 import { seedDetectionFixture } from "./conformance/detection.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 async function fixture() {
   const repo = new MemoryDetectionRepository();
   const actor: Actor = {
@@ -92,20 +90,7 @@ test("parallel writes using the same version have one winner and one audit", asy
 });
 test("audit failure rolls back binding creation and missing scoped references do not bind", async () => {
   const f = await fixture();
-  const broken: DetectionRepository = {
-    transaction: (scope, run) =>
-      f.repo.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit failed");
-            },
-          },
-        }),
-      ),
-  };
+  const broken = withFailingAudit(f.repo, "audit failed");
   await assert.rejects(
     new DetectionManagement(broken, randomUUID).configure(f.actor, f.input),
     /audit failed/,

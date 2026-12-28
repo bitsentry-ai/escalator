@@ -15,7 +15,6 @@ import { postgresInvestigationSettingsStore } from "../../src/platform/database/
 import { standaloneInvestigationConfiguration } from "../../src/features/escalator/investigation/configuration.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   seedDeploymentFixture,
@@ -32,22 +31,16 @@ import {
   RepositoryConnections,
   GithubDiffError,
 } from "@bitsentry-escalator/features/investigation";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresDeploymentRepository } from "../../src/platform/database/repositories.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
 import { postgresDeploymentStore } from "../../src/platform/database/postgres-deployments.store.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresFoundationRepository } from "../../src/platform/database/foundation.repository.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 import {
   readRepositoryBinding,
   readRepositoryComparison,
 } from "../../src/platform/database/postgres-repository-evidence.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
 const scope = (workspaceId: WorkspaceId) =>
   investigationScopeSchema.parse({
     workspaceId,
@@ -74,12 +67,10 @@ const query = evidenceQuerySchema.parse({
 });
 const asOf = "2026-10-01T02:00:00.000Z";
 async function fixture() {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
+  const database = await migratedFixture();
   const result = {
     database,
-    repository: new PostgresDeploymentRepository(database.app),
+    repository: new PostgresDeploymentWatchRuntimeRepository(database.app),
     configuration: new PostgresConfigurationRepository(database.app),
     work: new PostgresWorkStore(database.app),
     foundation: new PostgresFoundationRepository(database.app),
@@ -146,7 +137,7 @@ async function record(
 }
 test(
   "repository metadata is isolated by workspace RLS even with populated identical target IDs",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await fixture();
     try {
@@ -176,7 +167,7 @@ test(
 );
 test(
   "disabled targets and missing private credentials deny repository metadata",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await fixture();
     try {
@@ -213,7 +204,7 @@ test(
 );
 test(
   "repository comparison selects the prior known successful deployment without late-finish hindsight or tenant leakage",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await fixture();
     try {
@@ -251,7 +242,7 @@ test(
 );
 test(
   "repository comparison cannot invent a baseline or expand an abbreviated deployment commit",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await fixture();
     try {
@@ -292,7 +283,7 @@ test(
 
 test(
   "first-page persistence captures repository revisions atomically and later operator edits cannot reuse that configuration",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await fixture();
     try {
@@ -399,7 +390,7 @@ test(
 
 test(
   "repository source choices hide credential and target IDs and report disabled bindings",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await fixture();
     try {
@@ -451,7 +442,7 @@ for (const change of [
 ] as const) {
   test(
     `claim-bound repository snapshot fences ${change}`,
-    options,
+    postgresTestOptions,
     async () => {
       const f = await fixture();
       try {

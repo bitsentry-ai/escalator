@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -19,11 +18,22 @@ import {
   type DurableWorkStore,
 } from "@bitsentry-escalator/features/application";
 import { seedSignalFixture, fixtureSignal } from "./signals.js";
+import { conformanceTest } from "./register.js";
 export interface ProbeFixture {
   repository: ProbeRepository;
   work: DurableWorkStore;
   dispose(): Promise<void>;
 }
+export const probeFixtureConfig = {
+  url: "https://example.test/health",
+  method: "GET",
+  body: null,
+  authSecretId: null,
+  timeoutMs: 1000,
+  maxResponseBytes: 1000,
+  assertions: { status: [200], contains: null, json: [] },
+  syntheticWrite: null,
+};
 export async function seedProbeFixture(tx: ProbeTransaction): Promise<Probe> {
   await seedSignalFixture(tx);
   const original = (await tx.sources.get("source"))!;
@@ -47,16 +57,7 @@ export async function seedProbeFixture(tx: ProbeTransaction): Promise<Probe> {
     critical: true,
     failureThreshold: 1,
     recoveryThreshold: 2,
-    config: {
-      url: "https://example.test/health",
-      method: "GET",
-      body: null,
-      authSecretId: null,
-      timeoutMs: 1000,
-      maxResponseBytes: 1000,
-      assertions: { status: [200], contains: null, json: [] },
-      syntheticWrite: null,
-    },
+    config: probeFixtureConfig,
     createdAt: tx.now,
     updatedAt: tx.now,
   });
@@ -68,12 +69,9 @@ export function probeConformance(
   create: () => Promise<ProbeFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((name, run) => test(name, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (
@@ -122,16 +120,22 @@ export function probeConformance(
               { ...value, workspaceId: b, version: 3, updatedAt: tx.now },
               2,
             ),
+            { code: "scope_violation" },
           );
         }),
+        { code: "scope_violation" },
       );
-      assert.equal(
-        await repository.transaction(
-          a,
-          async (tx) => (await tx.probes.get("probe"))?.version,
-        ),
-        2,
-      );
+      for (const [scope, version] of [
+        [a, 2],
+        [b, 1],
+      ] as const)
+        assert.equal(
+          await repository.transaction(
+            scope,
+            async (tx) => (await tx.probes.get("probe"))?.version,
+          ),
+          version,
+        );
     },
   );
   scenario(
@@ -228,6 +232,7 @@ export function probeConformance(
           });
           throw new Error("rollback");
         }),
+        /^Error: rollback$/,
       );
       await repository.transaction(a, async (tx) => {
         assert.equal(await tx.probes.result("run"), undefined);
@@ -408,8 +413,11 @@ export function probeConformance(
             ),
             true,
           );
-          await assert.rejects(tx.probes.list({ limit: 0 }));
+          await assert.rejects(tx.probes.list({ limit: 0 }), {
+            code: "invalid_page",
+          });
         }),
+        { code: "invalid_page" },
       );
       assert.ok(escaped);
       await assert.rejects(escaped.probes.get("probe"));

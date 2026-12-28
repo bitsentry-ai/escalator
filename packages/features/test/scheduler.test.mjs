@@ -1,13 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DurableWorkScheduler } from "../dist/esm/application/index.js";
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "./scheduler-helpers.mjs";
 test(
   "slow delivery does not block deadline work and shutdown drains both queues",
   { timeout: 3000 },

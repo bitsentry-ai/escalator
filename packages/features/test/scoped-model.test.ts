@@ -7,7 +7,7 @@ import {
 import {
   modelProfileSchema,
   type ModelProfile,
-} from "../src/investigation/models/profiles.js";
+} from "../src/contracts/model-profile.js";
 import type {
   SecretStore,
   SecretUse,

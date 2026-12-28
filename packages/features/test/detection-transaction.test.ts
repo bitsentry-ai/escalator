@@ -74,10 +74,6 @@ function fixture() {
   const copy = <T>(value: T): T => structuredClone(value);
   const store: DetectionRecordStore = {
     binding: async () => copy(binding),
-    bindings: async () => ({
-      items: binding ? [copy(binding)] : [],
-      next: null,
-    }),
     putBinding: async (value, expected) => {
       if ((binding?.version ?? null) !== expected) return false;
       binding = copy(value);

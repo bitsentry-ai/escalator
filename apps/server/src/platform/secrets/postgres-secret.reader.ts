@@ -1,26 +1,18 @@
 import { scopedTransaction } from "../database/scoped.js";
 import type { Pool } from "pg";
 import {
-  SecretAccessError,
   approvedSecretIdsForWork,
   type SecretUse,
   type PersistedSecretClaim,
 } from "@bitsentry-escalator/features/application";
 import type { WorkspaceId } from "@bitsentry-escalator/features/contracts";
+import { workTable } from "../jobs/postgres-work.store.js";
 import type { SecretEnvelope } from "./keyring.js";
 import type { EncryptedSecretReader } from "./encrypted-secret.store.js";
-/** The work table a secret claim must belong to; anything else is refused. */
-function workRelation(queue: string): string | undefined {
-  if (queue === "job") return "escalator_job";
-  if (queue === "outbox") return "escalator_outbox";
-  return undefined;
-}
-
 export class PostgresSecretReader implements EncryptedSecretReader {
   constructor(private readonly pool: Pool) {}
   async load(request: SecretUse) {
-    const relation = workRelation(request.queue);
-    if (!relation) throw new SecretAccessError();
+    const relation = workTable(request.queue);
     const result = await scopedTransaction(
       this.pool,
       request.workspaceId,

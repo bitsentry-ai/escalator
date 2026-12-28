@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { storableText, unicodeMessage } from "./text.js";
-const name = z
+export const secretNameSchema = z
   .string()
   .trim()
   .min(1)
@@ -14,7 +14,7 @@ const headerValue = z
 /** Write-only values. Hosts return only an opaque reference and name. */
 export const createMonitoringSecretSchema = z.discriminatedUnion("kind", [
   z.strictObject({
-    name,
+    name: secretNameSchema,
     kind: z.literal("http-probe"),
     credentials: z.strictObject({
       header: z.enum(["authorization", "x-api-key"]),
@@ -22,12 +22,12 @@ export const createMonitoringSecretSchema = z.discriminatedUnion("kind", [
     }),
   }),
   z.strictObject({
-    name,
+    name: secretNameSchema,
     kind: z.literal("metrics"),
     credentials: z.strictObject({ authorization: headerValue }),
   }),
   z.strictObject({
-    name,
+    name: secretNameSchema,
     kind: z.literal("provider-signing"),
     credentials: z.strictObject({
       key: z

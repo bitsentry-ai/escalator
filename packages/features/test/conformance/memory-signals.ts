@@ -14,7 +14,7 @@ import type {
 import type { FoundationTransaction } from "../../src/application/ports/persistence.js";
 import type { TransactionGuard } from "../../src/application/ports/transaction-guard.js";
 import { PersistenceError } from "../../src/application/ports/persistence.js";
-import { MemoryFoundationRepository } from "./memory.js";
+import { MemoryFoundationRepository, page } from "./memory.js";
 
 type Rows = {
   sources: SignalSource[];
@@ -78,15 +78,7 @@ export class MemorySignalRepository implements SignalRepository {
       currentTime: async () => this.clock().toISOString(),
       getSource: async (id) =>
         copy(scoped(data.sources).find((row) => row.id === id)),
-      listSources: async (query) => {
-        const values = scoped(data.sources)
-          .filter((row) => !query.after || row.id > query.after)
-          .sort((a, b) => (a.id < b.id ? -1 : 1));
-        return copy({
-          items: values.slice(0, query.limit),
-          next: values.length > query.limit ? values[query.limit - 1].id : null,
-        });
-      },
+      listSources: async (query) => page(scoped(data.sources), query),
       insertSource: async (value) => {
         if (scoped(data.sources).some((row) => row.id === value.id))
           throw new PersistenceError("already_exists");
@@ -106,19 +98,11 @@ export class MemorySignalRepository implements SignalRepository {
       hasSecret: async (id) => id === "fixture-secret",
       getToken: async (id) =>
         copy(scoped(data.tokens).find((row) => row.id === id)),
-      listTokens: async (sourceId, query) => {
-        const rows = scoped(data.tokens)
-          .filter(
-            (row) =>
-              row.sourceId === sourceId &&
-              (!query.after || row.id > query.after),
-          )
-          .sort((a, b) => (a.id < b.id ? -1 : 1));
-        return copy({
-          items: rows.slice(0, query.limit),
-          next: rows.length > query.limit ? rows[query.limit - 1].id : null,
-        });
-      },
+      listTokens: async (sourceId, query) =>
+        page(
+          scoped(data.tokens).filter((row) => row.sourceId === sourceId),
+          query,
+        ),
       getTokenByHash: async (hash) =>
         copy(scoped(data.tokens).find((row) => row.tokenHash === hash)),
       insertToken: async (value) => {

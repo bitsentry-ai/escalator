@@ -1,10 +1,7 @@
 import { RuleRequestError } from "./request-error.js";
+import { authorizeRuleActor } from "./authorize-actor.js";
 import { z } from "zod";
-import {
-  hasCapability,
-  opaqueIdSchema,
-  type Actor,
-} from "../../contracts/identity.js";
+import { opaqueIdSchema, type Actor } from "../../contracts/identity.js";
 import { detectionRuleSchema } from "../../contracts/rules.js";
 import { ruleProposalSchema } from "../../contracts/rule-proposal.js";
 import {
@@ -31,18 +28,6 @@ const editInput = z.strictObject({
   expectedRevision: z.number().int().positive(),
   definition: detectionRuleSchema,
 });
-async function authorize(tx: RuleCatalogTransaction, actor: Actor) {
-  const responder = await tx.responders.get(actor.responderId);
-  if (
-    actor.workspaceId !== tx.workspaceId ||
-    !responder?.enabled ||
-    responder.workspaceId !== tx.workspaceId ||
-    responder.id !== actor.responderId ||
-    responder.role !== actor.role ||
-    !hasCapability(responder.role, "rule:propose")
-  )
-    throw new RuleRequestError("FORBIDDEN", "Rule draft forbidden");
-}
 async function persistDraft(
   tx: RuleCatalogTransaction,
   actor: Actor,
@@ -113,7 +98,12 @@ export class RuleDrafts {
   create(actor: Actor, raw: unknown) {
     const input = createInput.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:propose",
+        "Rule draft forbidden",
+      );
       const definition = input.definition;
       if (definition.workspaceId !== tx.workspaceId)
         throw new PersistenceError("scope_violation");
@@ -130,7 +120,12 @@ export class RuleDrafts {
       .strictObject({ proposalId: opaqueIdSchema, title: ruleTitleSchema })
       .parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:propose",
+        "Rule draft forbidden",
+      );
       const hint = await tx.catalog.proposal(input.proposalId);
       if (!hint) throw new PersistenceError("not_found");
       const proposal = ruleProposalSchema.parse(hint);
@@ -156,7 +151,12 @@ export class RuleDrafts {
   edit(actor: Actor, raw: unknown) {
     const input = editInput.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:propose",
+        "Rule draft forbidden",
+      );
       const loaded = await tx.catalog.lock(input.ruleId);
       if (!loaded) throw new PersistenceError("not_found");
       const entry = ruleCatalogEntrySchema.parse(loaded),

@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest, type RequestOptions } from "node:https";
-import { isIP } from "node:net";
-import { isPublicChannelAddress } from "../../adapters/channels/public-address.js";
+import { abortable } from "../../adapters/channels/abortable.js";
+import { allPublicAddresses } from "../../adapters/channels/public-address.js";
 import type { OperationContext } from "../ports/index.js";
 import {
   repositoryComparisonSchema,
@@ -26,6 +26,7 @@ export class GithubDiffError extends Error {
     this.name = "GithubDiffError";
   }
 }
+const cancelled = () => new GithubDiffError("cancelled");
 type Address = { address: string; family: number };
 /** GitHub.com only. Immutable commit selectors, one GET, no redirects, proxy,
  * retries or connection reuse. No credentials or response URLs escape in errors.
@@ -69,19 +70,12 @@ export class GithubDiffHttp {
     }, timeoutMs);
     try {
       controller.signal.throwIfAborted();
-      const addresses = await this.abortable(
+      const addresses = await abortable(
         this.resolve("api.github.com"),
         controller.signal,
+        cancelled,
       );
-      if (
-        !addresses.length ||
-        addresses.length > 64 ||
-        addresses.some(
-          (address) =>
-            isIP(address.address) !== address.family ||
-            !isPublicChannelAddress(address.address),
-        )
-      )
+      if (!allPublicAddresses(addresses))
         throw new GithubDiffError("unreachable");
       controller.signal.throwIfAborted();
       const peer = addresses[0];
@@ -104,9 +98,10 @@ export class GithubDiffHttp {
         lookup: (_hostname, _options, callback) =>
           callback(null, peer.address, peer.family),
       };
-      const body = await this.abortable(
+      const body = await abortable(
         this.exchange(url, options),
         controller.signal,
+        cancelled,
       );
       controller.signal.throwIfAborted();
       return body;
@@ -119,16 +114,6 @@ export class GithubDiffHttp {
       clearTimeout(timer);
       parent.removeEventListener("abort", abort);
     }
-  }
-  private abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const abort = () => reject(new GithubDiffError("cancelled"));
-      signal.addEventListener("abort", abort, { once: true });
-      if (signal.aborted) abort();
-      operation
-        .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", abort));
-    });
   }
   private exchange(url: URL, options: RequestOptions): Promise<string> {
     return new Promise((resolve, reject) => {

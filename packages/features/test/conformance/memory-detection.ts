@@ -12,10 +12,8 @@ import type {
   DetectionRecordStore,
 } from "../../src/application/detection/ports.js";
 import { detectionTransaction } from "../../src/application/detection/transaction.js";
-import {
-  PersistenceError,
-  type PageRequest,
-} from "../../src/application/ports/persistence.js";
+import { PersistenceError } from "../../src/application/ports/persistence.js";
+import { page } from "./memory.js";
 import { MemoryConfigurationRepository } from "./memory-configuration.js";
 import { MemorySignalRepository } from "./memory-signals.js";
 type Rows = {
@@ -60,19 +58,6 @@ export class MemoryDetectionRepository implements DetectionRepository {
         const copy = <V>(value: V): V => structuredClone(value);
         const scoped = <V extends { workspaceId: WorkspaceId }>(values: V[]) =>
           values.filter((row) => row.workspaceId === scope);
-        const list = <V extends { id: string }>(
-          values: V[],
-          query: PageRequest,
-        ) => {
-          const sorted = values
-            .filter((row) => !query.after || row.id > query.after)
-            .sort((a, b) => (a.id < b.id ? -1 : 1));
-          return copy({
-            items: sorted.slice(0, query.limit),
-            next:
-              sorted.length > query.limit ? sorted[query.limit - 1].id : null,
-          });
-        };
         const put = <V extends { workspaceId: WorkspaceId; id: string }>(
           values: V[],
           value: V,
@@ -92,7 +77,6 @@ export class MemoryDetectionRepository implements DetectionRepository {
                   row.environmentId === environmentId,
               ),
             ),
-          bindings: async (query) => list(scoped(rows.bindings), query),
           putBinding: async (value, expected) => {
             const current = scoped(rows.bindings).find(
               (row) =>
@@ -119,7 +103,7 @@ export class MemoryDetectionRepository implements DetectionRepository {
             put(rows.alerts, value);
           },
           forIncident: async (id, query) =>
-            list(
+            page(
               scoped(rows.alerts).filter((row) => row.incidentId === id),
               query,
             ),

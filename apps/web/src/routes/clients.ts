@@ -39,7 +39,7 @@ const MON_Q = { ...DETECT_Q, secretOptions: "monitoringSecrets.list" };
 const MON_M = { ...DETECT_M, createMonitoringSecret: "monitoringSecrets.create" };
 
 export const servicesClient = (c: LocalAuthClient) =>
-  bind<ServicesClient>(c, { listServices: "services.list", getService: "services.get" }, { createService: "services.create" });
+  bind<ServicesClient>(c, { listServices: "services.list" }, { createService: "services.create" });
 export const diagnosticsClient = (c: LocalAuthClient) =>
   bind<DiagnosticsClient>(c, { report: "diagnostics.report", sharing: "diagnostics.sharing" });
 export const incidentsClient = (c: LocalAuthClient) =>

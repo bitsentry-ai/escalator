@@ -10,10 +10,7 @@ import {
   type ReplayRetentionPolicy,
   type UpdateReplayRetention,
 } from "../../contracts/index.js";
-import {
-  PersistenceError,
-  type FoundationTransaction,
-} from "../ports/persistence.js";
+import type { FoundationTransaction } from "../ports/persistence.js";
 /** Host implementations serialize policy writes with the workspace accounting lock.
  * They must never acquire a source lock after taking that accounting lock.
  */
@@ -63,21 +60,11 @@ export class RetentionPolicyManagement {
   ) {
     this.limits = Object.freeze(replayRetentionSettingsSchema.parse(limits));
   }
-  private policy(value: ReplayRetentionPolicy | undefined, scope: WorkspaceId) {
-    if (!value) return null;
-    const parsed = replayRetentionPolicySchema.parse(value);
-    if (parsed.workspaceId !== scope)
-      throw new PersistenceError("scope_violation");
-    return parsed;
-  }
   async get(actor: Actor) {
     if (!hasCapability(actor.role, "service:read"))
       throw new RetentionManagementError("forbidden");
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      const configured = this.policy(
-        await tx.retentionPolicy.get(),
-        actor.workspaceId,
-      );
+      const configured = (await tx.retentionPolicy.get()) ?? null;
       return {
         configured,
         effective: effectiveRetention(
@@ -95,10 +82,7 @@ export class RetentionPolicyManagement {
     if (input.days > this.limits.days || input.maxBytes > this.limits.maxBytes)
       throw new RetentionManagementError("capacity");
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      const previous = this.policy(
-        await tx.retentionPolicy.get(),
-        actor.workspaceId,
-      );
+      const previous = await tx.retentionPolicy.get();
       if (
         (previous?.version ?? null) !== input.expectedVersion ||
         previous?.version === Number.MAX_SAFE_INTEGER

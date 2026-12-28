@@ -1,6 +1,5 @@
 import type { PoolClient } from "pg";
 import {
-  incidentLabelSchema,
   rulePolicyFactSchema,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
@@ -13,7 +12,10 @@ import {
   type FoundationTransaction,
 } from "@bitsentry-escalator/features/application";
 import { postgresRuleReplayStore } from "./postgres-rule-replay.store.js";
-import { postgresRuleBacktestStore } from "./postgres-rule-backtest.store.js";
+import {
+  postgresRuleBacktestStore,
+  reviewedLabels,
+} from "./postgres-rule-backtest.store.js";
 import { postgresRuleReplayCaptureStore } from "./postgres-rule-replay-capture.store.js";
 import { rulePolicySql } from "./rule-policy-sql.js";
 import { ruleMeasurementHashSql } from "./rule-replay-capture-sql.js";
@@ -93,24 +95,11 @@ export function postgresRuleReviewEvidence(
       endAt: history.endAt,
       visibleAt: now,
     });
-    const rows = await db.query<{ data: Record<string, unknown> }>(
-      `SELECT data FROM escalator_incident_label WHERE workspace_id=$1 AND service_id=$2 AND environment_id=$3 AND stream_kind=$4 AND stream_id=$5 AND status='reviewed' AND (data->>'reviewedAt')::timestamptz<=$6::timestamptz AND (data->>'startedAt')::timestamptz<=$8::timestamptz AND (data->>'endedAt')::timestamptz>$7::timestamptz ORDER BY id LIMIT 1001`,
-      [
-        scope,
-        d.serviceId,
-        d.environmentId,
-        d.selector.kind,
-        d.selector.streamId,
-        now,
-        snapshot.snapshot.firstDecisionAt,
-        snapshot.snapshot.lastDecisionAt,
-      ],
-    );
-    if (rows.rows.length > 1000)
-      throw new Error("Reviewed label bound exceeded");
-    const labels = rows.rows.map((r) =>
-      incidentLabelSchema.parse({ ...r.data, workspaceId: scope }),
-    );
+    const labels = await reviewedLabels(db, scope, d, {
+      snapshotAt: now,
+      firstDecisionAt: snapshot.snapshot.firstDecisionAt,
+      lastDecisionAt: snapshot.snapshot.lastDecisionAt,
+    });
     return buildRuleReviewEvidence(
       version,
       now,

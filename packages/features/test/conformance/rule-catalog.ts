@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -26,6 +25,7 @@ import {
   type FoundationRepository,
   type LabelStream,
 } from "@bitsentry-escalator/features/application";
+import { conformanceTest } from "./register.js";
 export interface RuleCatalogFixture {
   repository: RuleCatalogRepository;
   capture: RuleReplayCaptureRepository;
@@ -45,12 +45,9 @@ export function ruleCatalogConformance(
   factory: () => Promise<RuleCatalogFixture>,
   options: {
     skip?: string;
-    register?: (title: string, work: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, work) => test(title, { skip: options.skip }, work));
+  const register = conformanceTest(options);
   async function seed(f: RuleCatalogFixture) {
     const workspaceId = workspaceIdSchema.parse(randomUUID()),
       serviceId = serviceSchema.shape.id.parse(randomUUID()),
@@ -429,6 +426,7 @@ export function ruleCatalogConformance(
           );
           assert.equal(accepted, true);
         }),
+        /Rule catalog and runtime activation disagree/,
       );
       await f.repository.transaction(s.actor.workspaceId, async (tx) => {
         assert.equal((await tx.catalog.lock(s.entry.id))?.revision, 1);

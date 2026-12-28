@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import type { PoolClient } from "pg";
 import {
   seedDeploymentFixture,
@@ -21,25 +20,16 @@ import {
   probeJobId,
   metricPointAt,
 } from "@bitsentry-escalator/features/application";
-import { PostgresDeploymentBaselineRepository } from "../../src/platform/database/repositories.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { PostgresReplayPruneRepository } from "../../src/platform/database/retention-prune.repository.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 async function create() {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-    { baselineMutationPrivileges: true },
-  );
-  const repository = new PostgresDeploymentBaselineRepository(database.app);
+  const database = await migratedFixture({ baselineMutationPrivileges: true });
+  const repository = new PostgresDeploymentWatchRuntimeRepository(database.app);
   const configuration = new PostgresConfigurationRepository(database.app);
   const work = new PostgresWorkStore(database.app);
   const probes = new PostgresProbeRepository(database.app);
@@ -210,7 +200,7 @@ const a = workspaceIdSchema.parse("baseline_pg_a"),
   b = workspaceIdSchema.parse("baseline_pg_b");
 test(
   "PostgreSQL captures actual scoped evidence without persisting measurement definitions",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
@@ -259,7 +249,7 @@ test(
 );
 test(
   "PostgreSQL baseline and pin policies isolate populated tenants and forbid active mutation",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
@@ -334,7 +324,7 @@ test(
 );
 test(
   "PostgreSQL baseline pins protect completed receipts from retention eligibility",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
@@ -363,7 +353,7 @@ test(
 );
 test(
   "PostgreSQL caller rollback removes deployment, baseline and pins together",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {

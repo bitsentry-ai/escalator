@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { fixture, at, label } from "./conformance/rule-backtest-fixture.js";
 import { storedRuleReplaySnapshotSchema } from "../src/contracts/replay-run.js";
-import { generateRuleCandidate } from "../src/application/rules/propose.js";
 import type {
   ModelResolver,
   ModelGenerationRequest,
@@ -69,8 +68,8 @@ test("candidate prompt excludes held-out rows, exclusion counts and free text", 
     .update(JSON.stringify(data.snapshot))
     .digest("hex");
   const requests: ModelGenerationRequest[] = [];
-  const result = await generateRuleCandidate(
-    {
+  const result = await generatePreparedRuleCandidate(
+    prepareRuleCandidate({
       source: data,
       labels: [
         {
@@ -80,7 +79,7 @@ test("candidate prompt excludes held-out rows, exclusion counts and free text", 
       ],
       profileId: "profile",
       candidateId: "fresh",
-    },
+    }),
     models(
       {
         parameters,
@@ -110,8 +109,13 @@ test("model cannot add mutation fields or change scope", async () => {
   const data = source(),
     requests: ModelGenerationRequest[] = [];
   await assert.rejects(
-    generateRuleCandidate(
-      { source: data, labels: [], profileId: "profile", candidateId: "fresh" },
+    generatePreparedRuleCandidate(
+      prepareRuleCandidate({
+        source: data,
+        labels: [],
+        profileId: "profile",
+        candidateId: "fresh",
+      }),
       models(
         {
           parameters,
@@ -134,13 +138,13 @@ test("pre-cancelled work is reported as cancelled", async () => {
     },
   };
   await assert.rejects(
-    generateRuleCandidate(
-      {
+    generatePreparedRuleCandidate(
+      prepareRuleCandidate({
         source: source(),
         labels: [],
         profileId: "profile",
         candidateId: "fresh",
-      },
+      }),
       resolver,
       controller.signal,
     ),
@@ -157,13 +161,13 @@ test("abort returns even when a resolver ignores cancellation", async () => {
     },
   };
   await assert.rejects(
-    generateRuleCandidate(
-      {
+    generatePreparedRuleCandidate(
+      prepareRuleCandidate({
         source: source(),
         labels: [],
         profileId: "profile",
         candidateId: "fresh",
-      },
+      }),
       resolver,
       controller.signal,
     ),
@@ -188,8 +192,8 @@ test("prepared messages round-trip without raw or withheld evidence and preserve
   const local: ModelGenerationRequest[] = [],
     remote: ModelGenerationRequest[] = [];
   const response = { parameters, rationale: "Review" };
-  await generateRuleCandidate(
-    args,
+  await generatePreparedRuleCandidate(
+    prepared,
     models(response, local),
     new AbortController().signal,
   );

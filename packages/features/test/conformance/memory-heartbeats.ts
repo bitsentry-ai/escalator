@@ -16,6 +16,7 @@ import type {
 import { heartbeatTransaction } from "../../src/application/probes/heartbeat-transaction.js";
 import { PersistenceError } from "../../src/application/ports/persistence.js";
 import { MemorySignalRepository } from "./memory-signals.js";
+import { page } from "./memory.js";
 type Rows = {
   probes: Heartbeat[];
   states: HeartbeatState[];
@@ -65,16 +66,7 @@ export class MemoryHeartbeatRepository implements HeartbeatRepository {
         const store: HeartbeatRecordStore = {
           get: async (id) =>
             copy(scoped(data.probes).find((row) => row.id === id)),
-          list: async (input) => {
-            const sorted = scoped(data.probes)
-              .filter((row) => !input.after || row.id > input.after)
-              .sort((a, b) => (a.id < b.id ? -1 : 1));
-            return copy({
-              items: sorted.slice(0, input.limit),
-              next:
-                sorted.length > input.limit ? sorted[input.limit - 1].id : null,
-            });
-          },
+          list: async (input) => page(scoped(data.probes), input),
           put: async (value, expected) => {
             const index = data.probes.findIndex(
               (row) => row.workspaceId === scope && row.id === value.id,
@@ -117,20 +109,11 @@ export class MemoryHeartbeatRepository implements HeartbeatRepository {
             );
             data.receipts.push(copy(value));
           },
-          grants: async (probeId, input) => {
-            const sorted = scoped(data.grants)
-              .filter(
-                (row) =>
-                  row.probeId === probeId &&
-                  (!input.after || row.id > input.after),
-              )
-              .sort((a, b) => (a.id < b.id ? -1 : 1));
-            return copy({
-              items: sorted.slice(0, input.limit),
-              next:
-                sorted.length > input.limit ? sorted[input.limit - 1].id : null,
-            });
-          },
+          grants: async (probeId, input) =>
+            page(
+              scoped(data.grants).filter((row) => row.probeId === probeId),
+              input,
+            ),
           grantByHash: async (hash) =>
             copy(scoped(data.grants).find((row) => row.tokenHash === hash)),
           grant: async (id) =>

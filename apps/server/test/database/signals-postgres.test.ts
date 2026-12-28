@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { resolve } from "node:path";
 import {
   signalConformance,
   seedSignalFixture,
@@ -13,35 +12,27 @@ import {
   SignalIntake,
   signalTokenDigest,
 } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 signalConformance(
   "standalone PostgreSQL signals",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresSignalRepository(fixture.app),
       work: new PostgresWorkStore(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 
 test(
   "signal RLS denies unscoped access and limits authentication lookup to one hash",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repo = new PostgresSignalRepository(fixture.app);
       const a = workspaceIdSchema.parse("signal_rls_a");
@@ -113,9 +104,9 @@ test(
 
 test(
   "concurrent PostgreSQL ingress persists one event, processing job and audit",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repo = new PostgresSignalRepository(fixture.app);
       const scope = workspaceIdSchema.parse("signal_duplicate");

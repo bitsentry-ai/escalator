@@ -2,13 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { WorkPoller } from "../dist/esm/application/index.js";
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { deferred } from "./scheduler-helpers.mjs";
 test(
   "stopping drains the current attempt without overlapping or claiming another item",
   { timeout: 3000 },

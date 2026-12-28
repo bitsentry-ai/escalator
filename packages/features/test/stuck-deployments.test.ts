@@ -14,6 +14,7 @@ import {
   fixtureDeployment,
   seedDeploymentFixture,
 } from "./conformance/deployments.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 
 async function fixture() {
   const initial = Date.parse("2026-10-04T00:00:00.000Z");
@@ -157,20 +158,7 @@ test("page/audit failure rolls deployment and all new paging records back", asyn
   await f.start();
   f.time(600);
   const lease = await f.claim();
-  const failing: StuckDeploymentRepository = {
-    transaction: (scope, run) =>
-      f.repository.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("Audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository, "Audit unavailable");
   await assert.rejects(
     new StuckDeployments(failing).run(lease),
     /Audit unavailable/,

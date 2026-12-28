@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   workspaceIdSchema,
@@ -8,7 +7,6 @@ import {
   responderIdSchema,
   type Actor,
 } from "@bitsentry-escalator/features/contracts";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { PostgresSecretReader } from "../../src/platform/secrets/postgres-secret.reader.js";
 import {
@@ -18,25 +16,18 @@ import {
 import { EncryptedSecretStore } from "../../src/platform/secrets/encrypted-secret.store.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import {
-  postgresFixture,
-  testDatabaseConfigured,
+  migratedFixture,
+  postgresTestOptions,
 } from "../database/postgres-fixture.js";
 
-const options = {
-  skip: testDatabaseConfigured()
-    ? false
-    : "Not runtime-verified: no configured disposable PostgreSQL",
-};
 const old = Buffer.alloc(32, 1).toString("base64");
 const next = Buffer.alloc(32, 2).toString("base64");
 for (const queue of ["job", "outbox"] as const) {
   test(
     `PostgreSQL secrets: ${queue} authorization, rotation, revocation and scope`,
-    options,
+    postgresTestOptions,
     async () => {
-      const fixture = await postgresFixture(
-        await readMigrations(resolve("migrations")),
-      );
+      const fixture = await migratedFixture();
       try {
         const workspaceId = workspaceIdSchema.parse(randomUUID());
         const actor: Actor = {

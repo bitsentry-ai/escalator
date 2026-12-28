@@ -11,6 +11,7 @@ import {
   ruleReplaySnapshotSchema,
   type RuleReplaySnapshot,
 } from "../../contracts/rule-replay.js";
+import { labelOutsideRuleScope } from "../../contracts/rule-scope.js";
 import type { RuleTransition } from "../../contracts/rule-state.js";
 import type {
   BacktestEpisode,
@@ -124,13 +125,7 @@ function assertLabelScope(
   const definition = snapshot.version.definition;
   const ids = new Set<string>();
   for (const label of labels) {
-    if (
-      label.workspaceId !== definition.workspaceId ||
-      label.serviceId !== definition.serviceId ||
-      label.environmentId !== definition.environmentId ||
-      label.stream.kind !== definition.selector.kind ||
-      label.stream.id !== definition.selector.streamId
-    )
+    if (labelOutsideRuleScope(label, definition))
       throw new PersistenceError("scope_violation");
     if (ids.has(label.id)) throw new Error("Duplicate incident label");
     ids.add(label.id);

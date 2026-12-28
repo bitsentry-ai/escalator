@@ -5,7 +5,6 @@ import {
   SignalIntake,
   signalTokenDigest,
 } from "../src/application/signals/ingest.js";
-import type { SignalRepository } from "../src/application/signals/ports.js";
 import { MemorySignalRepository } from "./conformance/memory-signals.js";
 import { seedSignalFixture } from "./conformance/signals.js";
 import {
@@ -13,6 +12,7 @@ import {
   responderIdSchema,
   type Actor,
 } from "../src/contracts/index.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 const now = "2026-09-20T00:00:00.000Z";
 async function fixture() {
   const repository = new MemorySignalRepository();
@@ -180,21 +180,7 @@ test("disabled sources reject new grants and strict issuance rejects unbounded e
 });
 test("failed audit rolls back source and token changes without returning credentials", async () => {
   const f = await fixture();
-  const failing: SignalRepository = {
-    findTokenContext: (hash) => f.repository.findTokenContext(hash),
-    transaction: (scope, work) =>
-      f.repository.transaction(scope, (tx) =>
-        work({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository);
   const management = new SignalManagement(failing, f.ids);
   await assert.rejects(management.create(f.actor, create), /audit unavailable/);
   assert.equal((await f.management.list(f.actor)).items.length, 1);

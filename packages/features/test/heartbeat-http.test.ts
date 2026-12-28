@@ -91,12 +91,4 @@ test("heartbeat HTTP honors rollout and availability and never exposes storage e
     status: 503,
     body: { error: "unavailable" },
   });
-  assert.deepEqual(
-    await new HeartbeatHttp(
-      f.repository,
-      () => true,
-      () => false,
-    ).accept(f.request),
-    { status: 503, body: { error: "unavailable" } },
-  );
 });

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "../json.js";
 import {
   deploymentPreflightInputSchema,
   deploymentIdempotencyKeySchema,
@@ -30,8 +30,6 @@ import type {
   CoverageTransaction,
   CoverageRecord,
 } from "./coverage-ports.js";
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function binding(
   target: DeploymentTarget,
   input: { source: string; externalId: string; environmentId: string },

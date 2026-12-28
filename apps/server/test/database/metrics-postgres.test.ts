@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   metricsConformance,
   seedMetricFixture,
@@ -11,32 +10,28 @@ import {
   metricPointAt,
   metricJobId,
 } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import {
+  migratedFixture,
+  postgresTestOptions,
+  scopedQuery,
+} from "./postgres-fixture.js";
 metricsConformance(
   "standalone PostgreSQL metrics",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresMetricsRepository(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 test(
   "populated metric tables isolate tenants and version/observation receipts reject updates",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repository = new PostgresMetricsRepository(fixture.app),
         scope = workspaceIdSchema.parse("metrics_rls");
@@ -104,10 +99,57 @@ test(
 );
 
 test(
-  "metric capacitySummary computes exact numeric units, excludes candidate, and fails on corrupt rows",
-  options,
+  "each metric version row keeps the configuration it was saved with",
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
+    try {
+      const repository = new PostgresMetricsRepository(fixture.app),
+        scope = workspaceIdSchema.parse("metric_versions");
+      const original = await repository.transaction(scope, seedMetricFixture);
+      const errorsQuery = "sum(increase(new_errors_total[60s]))";
+      await repository.transaction(scope, async (tx) => {
+        assert.ok(await tx.metrics.lock(original.id));
+        assert.equal(
+          await tx.metrics.put(
+            {
+              ...original,
+              name: "Changed",
+              query: { ...original.query, errorsQuery },
+              version: 2,
+              updatedAt: tx.now,
+            },
+            1,
+          ),
+          true,
+        );
+      });
+      assert.deepEqual(
+        await scopedQuery(fixture.app)(
+          scope,
+          "SELECT version::int AS version,data->>'name' AS name,data->'query'->>'errorsQuery' AS errors FROM escalator_metric_version WHERE __scope__=$1 AND monitor_id=$2 ORDER BY version",
+          [scope, original.id],
+        ),
+        [
+          {
+            version: 1,
+            name: original.name,
+            errors: original.query.errorsQuery,
+          },
+          { version: 2, name: "Changed", errors: errorsQuery },
+        ],
+      );
+    } finally {
+      await fixture.dispose();
+    }
+  },
+);
+
+test(
+  "metric capacitySummary computes exact numeric units, excludes candidate, and fails on corrupt rows",
+  postgresTestOptions,
+  async () => {
+    const fixture = await migratedFixture();
     try {
       const repository = new PostgresMetricsRepository(fixture.app);
       const scope = workspaceIdSchema.parse("metric_cap");

@@ -18,6 +18,7 @@ import {
   startDeploymentWatch,
   type WatchEvaluationUpdate,
 } from "./watch-record.js";
+import { sameJson } from "../json.js";
 
 /** All primitives share the deployment transaction and its locked target. Insert
  * must pin the captured sources for the watch window in that same transaction.
@@ -67,8 +68,6 @@ export interface DeploymentWatchRepository {
     run: (tx: DeploymentWatchTransaction) => Promise<T>,
   ): Promise<T>;
 }
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
 /** A watch accounts for exactly the baseline's captured streams, with unchanged sources and criteria. */
 function assertUpdateMatchesBaseline(
   update: WatchEvaluationUpdate,
@@ -90,7 +89,7 @@ function assertUpdateMatchesBaseline(
     if (
       !captured ||
       captured.sourceId !== stream.sourceId ||
-      !same(
+      !sameJson(
         captured.criteria,
         watchCriteriaSchema.parse(stream.evaluation.criteria),
       )

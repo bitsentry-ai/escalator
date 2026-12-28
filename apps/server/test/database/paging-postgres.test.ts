@@ -2,7 +2,6 @@ import { pagingFailureScenarios } from "@escalator-test/paging-scenarios";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { pagingConformance, seedPagingFixture } from "@escalator-test/paging";
 import {
   responderIdSchema,
@@ -12,34 +11,26 @@ import {
   cancelDeliveryWork,
   pagingWorkId,
 } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure ESCALATOR_TEST_DATABASE_URL and ESCALATOR_TEST_MIGRATION_DATABASE_URL on a disposable database",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
 pagingConformance(
   "standalone PostgreSQL paging",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresPagingRepository(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 
 test(
   "paging RLS hides populated tables without scope and rejects foreign writes",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const scope = workspaceIdSchema.parse("paging_rls");
       const repository = new PostgresPagingRepository(fixture.app);
@@ -103,7 +94,7 @@ test(
 pagingFailureScenarios(
   "standalone PostgreSQL paging failures",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     const reopen = () => new PostgresPagingRepository(fixture.app);
     return {
       repository: reopen(),
@@ -112,14 +103,14 @@ pagingFailureScenarios(
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 
 test(
   "PostgreSQL forDeliveries and cancelDeliveryWork page and cancel >1000 attempt receipts",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const scope = workspaceIdSchema.parse("paging_1050");
       const repository = new PostgresPagingRepository(fixture.app);

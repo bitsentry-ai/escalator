@@ -18,8 +18,8 @@ import { createProviderLanguageModel } from "./provider-model-factory.js";
 import {
   modelProfileSchema,
   type ModelProfile,
-  type ModelProfileReader,
-} from "./profiles.js";
+} from "../../contracts/model-profile.js";
+import type { ModelProfileReader } from "./profiles.js";
 import { ModelTransportError, type BoundedModelHttp } from "./http.js";
 function completionOf(reason: string): "stop" | "length" | "unknown" {
   if (reason === "stop" || reason === "length") return reason;

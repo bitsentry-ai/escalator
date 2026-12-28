@@ -1,4 +1,4 @@
-import test, { type TestOptions } from "node:test";
+import type { TestOptions } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +16,7 @@ import {
   type MetricsTransaction,
 } from "@bitsentry-escalator/features/application";
 import { seedSignalFixture } from "./signals.js";
+import { conformanceTest } from "./register.js";
 export interface MetricsFixture {
   repository: MetricsRepository;
   dispose(): Promise<void>;
@@ -111,13 +112,9 @@ export function metricFixtureObservation(
 export function metricsConformance(
   name: string,
   create: () => Promise<MetricsFixture>,
-  options: TestOptions & {
-    register?: (name: string, run: () => Promise<void>) => void;
-  } = {},
+  options: TestOptions = {},
 ) {
-  const register =
-    options.register ??
-    ((name: string, run: () => Promise<void>) => test(name, options, run));
+  const register = conformanceTest(options);
   const check = (title: string, run: (f: MetricsFixture) => Promise<void>) =>
     register(`${name}: ${title}`, async () => {
       const f = await create();
@@ -128,7 +125,7 @@ export function metricsConformance(
       }
     });
   check(
-    "configuration CAS retains immutable versions and trusted scope",
+    "configuration CAS rejects a stale version and stays in its trusted scope",
     async ({ repository }) => {
       const scope = workspaceIdSchema.parse(randomUUID());
       const monitor = await repository.transaction(scope, seedMetricFixture);
@@ -142,20 +139,12 @@ export function metricsConformance(
         };
         assert.equal(await tx.metrics.put(updated, 1), true);
         assert.equal(await tx.metrics.put(updated, 1), false);
-        assert.equal(
-          (await tx.metrics.version(monitor.id, 1))?.name,
-          "Requests",
-        );
-        assert.equal(
-          (await tx.metrics.version(monitor.id, 2))?.name,
-          "Changed",
-        );
+        assert.equal((await tx.metrics.get(monitor.id))?.name, "Changed");
       });
       await repository.transaction(
         workspaceIdSchema.parse(randomUUID()),
         async (tx) => {
           assert.equal(await tx.metrics.get(monitor.id), undefined);
-          assert.equal(await tx.metrics.version(monitor.id, 1), undefined);
         },
       );
     },

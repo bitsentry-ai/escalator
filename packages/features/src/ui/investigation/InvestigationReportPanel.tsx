@@ -1,18 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   investigationViewSchema,
+  scopeKey,
   type InvestigationScope,
   type InvestigationView,
 } from "../../contracts/index.js";
 import type { InvestigationReportsClient } from "../investigation-reports-client.js";
 import { styles } from "../incidents/styles.js";
-const scopeKey = (scope: InvestigationScope) =>
-  JSON.stringify([
-    scope.workspaceId,
-    scope.serviceId,
-    scope.environmentId,
-    scope.incidentId,
-  ]);
 export function InvestigationReportPanel({
   client,
   scope,

@@ -1,26 +1,18 @@
-import { resolve } from "node:path";
 import { stuckConformance } from "@escalator-test/stuck";
-import { PostgresDeploymentRuntimeRepository } from "../../src/platform/database/repositories.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 stuckConformance(
   "standalone PostgreSQL deployment timeout",
   async () => {
-    const database = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const database = await migratedFixture();
     return {
-      repository: new PostgresDeploymentRuntimeRepository(database.app),
+      repository: new PostgresDeploymentWatchRuntimeRepository(database.app),
       configuration: new PostgresConfigurationRepository(database.app),
       work: new PostgresWorkStore(database.app),
       dispose: () => database.dispose(),
     };
   },
-  testDatabaseConfigured()
-    ? {}
-    : {
-        skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-      },
+  postgresTestOptions,
 );

@@ -4,7 +4,6 @@ import { readNativeEvidence } from "../../src/platform/database/postgres-native-
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import {
   workspaceIdSchema,
   investigationSettingsSchema,
@@ -19,18 +18,14 @@ import { investigationFixture } from "@escalator-test/investigation-fixture";
 import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import { PostgresFoundationRepository } from "../../src/platform/database/foundation.repository.js";
 import { postgresInvestigationSettingsStore } from "../../src/platform/database/postgres-investigation-settings.store.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 import { postgresSignalStore } from "../../src/platform/database/postgres-signals.store.js";
 const skip = !testDatabaseConfigured();
 async function fixture(
   enabled: boolean | undefined,
   serviceMutationPrivileges = false,
 ) {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-    { serviceMutationPrivileges },
-  );
+  const database = await migratedFixture({ serviceMutationPrivileges });
   try {
     const workspaceId = workspaceIdSchema.parse("first_page_" + randomUUID());
     const paging = new PostgresPagingRepository(database.app);

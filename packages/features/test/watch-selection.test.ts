@@ -9,10 +9,7 @@ import type {
   PeriodicCoverageInput,
   CoverageSample,
 } from "../src/contracts/replay-coverage.js";
-const at = (seconds: number) =>
-  new Date(
-    Date.parse("2026-10-04T00:00:00.000Z") + seconds * 1000,
-  ).toISOString();
+import { at } from "./fixtures/watch-window.js";
 function sample(
   id: string,
   slot: number,

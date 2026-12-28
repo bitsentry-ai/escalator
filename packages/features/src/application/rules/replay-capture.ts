@@ -1,10 +1,6 @@
-import { RuleRequestError } from "./request-error.js";
-import { createHash } from "node:crypto";
-import {
-  hasCapability,
-  type Actor,
-  type WorkspaceId,
-} from "../../contracts/identity.js";
+import { authorizeRuleActor } from "./authorize-actor.js";
+import { hash } from "../json.js";
+import type { Actor, WorkspaceId } from "../../contracts/identity.js";
 import {
   detectionRuleVersionSchema,
   type DetectionRuleVersion,
@@ -15,14 +11,13 @@ import {
   type RuleRetainedEvidence,
 } from "../../contracts/rule-replay.js";
 import {
-  ruleReplayRunSchema,
   storedRuleReplaySnapshotSchema,
   type StoredRuleReplaySnapshot,
   type RuleReplayRun,
 } from "../../contracts/replay-run.js";
 import { PersistenceError } from "../ports/persistence.js";
 import type { RuleReplayTransaction } from "./replay-ports.js";
-import { enqueueRuleReplay } from "./replay-job.js";
+import { enqueueRuleReplay, queuedRuleReplayRun } from "./replay-job.js";
 export interface RuleReplayCaptureStore {
   /** Serialize the per-workspace active-run capacity check until commit. */
   reserve(): Promise<void>;
@@ -62,16 +57,12 @@ export class CaptureRuleReplay {
         rule.workspaceId !== tx.workspaceId
       )
         throw new PersistenceError("scope_violation");
-      if (!hasCapability(actor.role, "rule:propose"))
-        throw new RuleRequestError("FORBIDDEN", "Rule replay forbidden");
-      const responder = await tx.responders.get(actor.responderId);
-      if (
-        !responder?.enabled ||
-        responder.workspaceId !== tx.workspaceId ||
-        responder.id !== actor.responderId ||
-        responder.role !== actor.role
-      )
-        throw new RuleRequestError("FORBIDDEN", "Rule replay forbidden");
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:propose",
+        "Rule replay forbidden",
+      );
       const service = await tx.services.get(rule.serviceId),
         environment = await tx.environments.get(rule.environmentId);
       if (!service || !environment) throw new PersistenceError("not_found");
@@ -112,27 +103,21 @@ export class CaptureRuleReplay {
         complete: retained.history.complete && retained.policyComplete,
         retained,
       });
-      const inputHash = createHash("sha256")
-        .update(JSON.stringify(snapshot))
-        .digest("hex");
+      const inputHash = hash(snapshot);
       const stored = storedRuleReplaySnapshotSchema.parse({
         workspaceId: tx.workspaceId,
         snapshot,
         inputHash,
       });
-      const run = ruleReplayRunSchema.parse({
-        id: this.newId(),
-        workspaceId: tx.workspaceId,
-        snapshotId: snapshot.snapshotId,
-        inputHash,
-        revision: 1,
-        status: "queued",
-        nextBatch: 0,
-        cursor: null,
-        decisionCount: 0,
-        createdAt: now,
-        updatedAt: now,
-      });
+      const run = queuedRuleReplayRun(
+        {
+          id: this.newId(),
+          workspaceId: tx.workspaceId,
+          snapshotId: snapshot.snapshotId,
+          inputHash,
+        },
+        now,
+      );
       await tx.capture.insert(stored, run);
       await enqueueRuleReplay(tx, run);
       await tx.audit.append({

@@ -5,7 +5,7 @@ import { PostgresReplayPruneRepository } from "../../src/platform/database/reten
 import { PostgresDetectionRepository } from "../../src/platform/database/repositories.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
-import { postgresFixture } from "./postgres-fixture.js";
+import { postgresFixture, scopedQuery } from "./postgres-fixture.js";
 import { PostgresRetentionMaintenanceRepository } from "../../src/platform/database/retention-maintenance.repository.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 export async function retentionFixture(): Promise<RetentionMaintenanceFixture> {
@@ -18,27 +18,7 @@ export async function retentionFixture(): Promise<RetentionMaintenanceFixture> {
     metrics: new PostgresMetricsRepository(f.app),
     pruning: new PostgresReplayPruneRepository(f.app),
     detection: new PostgresDetectionRepository(f.app),
-    async query(scope, sql, values = []) {
-      const connection = await f.app.connect();
-      try {
-        await connection.query("BEGIN");
-        await connection.query(
-          "SELECT set_config('app.workspace_id',$1,true)",
-          [scope],
-        );
-        const result = await connection.query(
-          sql.replaceAll("__scope__", "workspace_id"),
-          values,
-        );
-        await connection.query("COMMIT");
-        return result.rows;
-      } catch (error) {
-        await connection.query("ROLLBACK");
-        throw error;
-      } finally {
-        connection.release();
-      }
-    },
+    query: scopedQuery(f.app),
     dispose: () => f.dispose(),
   };
 }

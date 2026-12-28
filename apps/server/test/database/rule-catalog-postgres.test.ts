@@ -3,7 +3,6 @@ import { PostgresRuleResultsRepository } from "../../src/platform/database/repos
 import { PostgresRuleCatalogReadRepository } from "../../src/platform/database/repositories.js";
 import { randomUUID } from "node:crypto";
 import { serviceEnvironmentSchema } from "@bitsentry-escalator/features/contracts";
-import { resolve } from "node:path";
 import type { WorkspaceId } from "@bitsentry-escalator/features/contracts";
 import { ruleCatalogConformance } from "@escalator-test/rule-catalog";
 import { seedRuleLabelStream } from "@escalator-test/rule-label-seed";
@@ -11,14 +10,11 @@ import { PostgresRuleCatalogRepository } from "../../src/platform/database/repos
 import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 ruleCatalogConformance(
   "standalone PostgreSQL rule catalog",
   async () => {
-    const database = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const database = await migratedFixture();
     const streams = {
       signals: new PostgresSignalRepository(database.app),
       probes: new PostgresProbeRepository(database.app),
@@ -110,9 +106,5 @@ ruleCatalogConformance(
       dispose: () => database.dispose(),
     };
   },
-  {
-    skip: testDatabaseConfigured()
-      ? undefined
-      : "No disposable PostgreSQL test database configured",
-  },
+  postgresTestOptions,
 );

@@ -18,7 +18,6 @@ import { MemorySignalRepository } from "./memory-signals.js";
 import { compareCodeUnits } from "../../src/contracts/ordering.js";
 type Rows = {
   monitors: MetricMonitor[];
-  versions: MetricMonitor[];
   schedules: MetricSchedule[];
   observations: MetricObservationRecord[];
 };
@@ -42,7 +41,6 @@ export class MemoryMetricsRepository implements MetricsRepository {
       (base, extensions, guard) => {
         const data = (extensions.metrics ??= {
           monitors: [],
-          versions: [],
           schedules: [],
           observations: [],
         }) as Rows;
@@ -90,23 +88,13 @@ export class MemoryMetricsRepository implements MetricsRepository {
             if (
               scoped(data.monitors).some(
                 (row) => row.sourceId === value.sourceId && row.id !== value.id,
-              ) ||
-              scoped(data.versions).some(
-                (row) => row.id === value.id && row.version === value.version,
               )
             )
               throw new PersistenceError("already_exists");
             if (index < 0) data.monitors.push(copy(value));
             else data.monitors[index] = copy(value);
-            data.versions.push(copy(value));
             return true;
           },
-          version: async (id, version) =>
-            copy(
-              scoped(data.versions).find(
-                (row) => row.id === id && row.version === version,
-              ),
-            ),
           hasSecret: async (id) => this.secretAvailable(id),
           schedule: async (id) =>
             copy(scoped(data.schedules).find((row) => row.monitorId === id)),

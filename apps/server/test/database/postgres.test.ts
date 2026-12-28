@@ -1,27 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   workspaceIdSchema,
   workspaceSchema,
 } from "@bitsentry-escalator/features/contracts";
 import { foundationConformance } from "@escalator-test/foundation";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both ESCALATOR_TEST_DATABASE_URL and ESCALATOR_TEST_MIGRATION_DATABASE_URL on a disposable database",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
-foundationConformance("standalone PostgreSQL", create, options);
+foundationConformance(
+  "standalone PostgreSQL",
+  migratedFixture,
+  postgresTestOptions,
+);
 test(
   "PostgreSQL RLS fails closed without a transaction scope",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const scope = workspaceIdSchema.parse("rls_fixture");
       await fixture.repository.transaction(scope, async (tx) => {

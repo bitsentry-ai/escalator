@@ -8,11 +8,7 @@ import type { AlertGroup } from "../../contracts/alerts.js";
 import { opaqueIdSchema } from "../../contracts/index.js";
 import { alertIdentity } from "../../domain/alerts/transition.js";
 import { PersistenceError } from "../ports/persistence.js";
-import {
-  assertOpaquePage,
-  assertScoped,
-  required,
-} from "../ports/tx-helpers.js";
+import { assertScoped, required } from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { ConfigurationTransaction } from "../configuration/ports.js";
 import type { SignalTransaction } from "../signals/ports.js";
@@ -51,11 +47,6 @@ export function detectionTransaction(
             opaqueIdSchema.parse(environmentId),
           ),
         ),
-      bindings: (input) =>
-        guard.operation(() => {
-          assertOpaquePage(input);
-          return store.bindings(input);
-        }),
       putBinding: (input, expected) =>
         guard.operation(async () => {
           const value = serviceEnvironmentSchema.parse(input);
@@ -184,11 +175,9 @@ export function detectionTransaction(
           await store.putAlert(value);
         }),
       forIncident: (id, input) =>
-        guard.operation(() => {
-          opaqueIdSchema.parse(id);
-          assertOpaquePage(input);
-          return store.forIncident(id, input);
-        }),
+        guard.page(input, () =>
+          store.forIncident(opaqueIdSchema.parse(id), input),
+        ),
       processed: (id) =>
         guard.operation(() => store.processed(opaqueIdSchema.parse(id))),
       recordProcessed: (input) =>

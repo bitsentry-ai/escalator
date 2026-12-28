@@ -15,6 +15,7 @@ import {
   type RuleProposalStore,
   type WorkWriter,
 } from "@bitsentry-escalator/features/application";
+import { clockIso } from "./pg-jsonb.js";
 import { postgresRuleLabelStore } from "./postgres-rule-labels.store.js";
 import { postgresInvestigationSettingsStore } from "./postgres-investigation-settings.store.js";
 /** Transaction-owned primitives. The repository must invoke assertClaimLive before
@@ -78,12 +79,7 @@ export function postgresRuleProposalStore(
       locked.set(id, { row, runtime: record.runtime_id });
       return structuredClone(row);
     },
-    async currentTime() {
-      const result = await db.query<{ now: Date }>(
-        "SELECT clock_timestamp() AS now",
-      );
-      return result.rows[0].now.toISOString();
-    },
+    currentTime: () => clockIso(db),
     async insert(row) {
       const data = encodeRuleProposal(scope, row);
       const intent = ruleProposalGenerationJob(row);

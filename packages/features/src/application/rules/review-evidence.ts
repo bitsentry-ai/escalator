@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "../json.js";
 import { z } from "zod";
 import {
   detectionRuleVersionSchema,
@@ -28,13 +28,12 @@ import {
 } from "../../contracts/rule-label.js";
 import { ruleMeasurementHashSchema } from "../../contracts/rule-history.js";
 import { utcTimestampSchema } from "../../contracts/entities.js";
+import { labelOutsideRuleScope } from "../../contracts/rule-scope.js";
 import { compareUtcTimestamps } from "../../contracts/timestamps.js";
 import { PersistenceError } from "../ports/persistence.js";
 import { resolveRulePolicy } from "./policy.js";
 import type { RuleCatalogStore } from "./activation-ports.js";
 import { compareCodeUnits, compareBigInts } from "../../contracts/ordering.js";
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Shared with report finalization; preserve the persisted label projection. */
 export function ruleReviewedLabelHash(raw: readonly IncidentLabel[]) {
   const labels = z.array(incidentLabelSchema).max(1000).parse(raw);
@@ -182,14 +181,7 @@ export function buildRuleReviewEvidence(
   const labels = z.array(incidentLabelSchema).max(1000).parse(selected.labels);
   if (
     new Set(labels.map((l) => l.id)).size !== labels.length ||
-    labels.some(
-      (l) =>
-        l.workspaceId !== d.workspaceId ||
-        l.serviceId !== d.serviceId ||
-        l.environmentId !== d.environmentId ||
-        l.stream.kind !== d.selector.kind ||
-        l.stream.id !== d.selector.streamId,
-    )
+    labels.some((label) => labelOutsideRuleScope(label, d))
   )
     throw new PersistenceError("scope_violation");
   if (

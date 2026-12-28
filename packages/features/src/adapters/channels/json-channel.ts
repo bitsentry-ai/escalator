@@ -12,6 +12,7 @@ import type {
 import {
   channelNotificationSchema,
   decodeChannelSecret,
+  failedSend,
 } from "./validation.js";
 type Request = Omit<
   Parameters<ChannelHttpTransport["send"]>[0],
@@ -75,49 +76,36 @@ export class JsonNotificationChannel<C> implements NotificationChannel {
               retryable: false,
               reason: "invalid_configuration",
             };
-          try {
-            started = true;
-            const response = await this.http.send({
-              ...request,
-              method: "POST",
-              signal: use.signal,
-            });
-            if (use.signal.aborted)
-              return { outcome: "unknown", retryable: true };
-            if (
-              response.status >= 400 &&
-              response.status < 500 &&
-              response.status !== 408
-            )
-              return {
-                outcome: "rejected",
-                retryable: response.status === 429,
-                reason: "provider_rejected",
-              };
-            if (
-              response.status >= 200 &&
-              response.status < 300 &&
-              Buffer.byteLength(response.body) <= 65536 &&
-              this.protocol.accepted(response.status, response.body, c)
-            )
-              return { outcome: "accepted", receiptId: null };
+          started = true;
+          const response = await this.http.send({
+            ...request,
+            method: "POST",
+            signal: use.signal,
+          });
+          if (use.signal.aborted)
             return { outcome: "unknown", retryable: true };
-          } finally {
-            // Release references held by this adapter after the transport settles.
-            request.url = "";
-            request.body = "";
-            request.headers = {};
-          }
+          if (
+            response.status >= 400 &&
+            response.status < 500 &&
+            response.status !== 408
+          )
+            return {
+              outcome: "rejected",
+              retryable: response.status === 429,
+              reason: "provider_rejected",
+            };
+          if (
+            response.status >= 200 &&
+            response.status < 300 &&
+            Buffer.byteLength(response.body) <= 65536 &&
+            this.protocol.accepted(response.status, response.body, c)
+          )
+            return { outcome: "accepted", receiptId: null };
+          return { outcome: "unknown", retryable: true };
         },
       );
     } catch {
-      return started
-        ? { outcome: "unknown", retryable: true }
-        : {
-            outcome: "rejected",
-            retryable: true,
-            reason: "secret_unavailable",
-          };
+      return failedSend(started);
     }
   }
 }

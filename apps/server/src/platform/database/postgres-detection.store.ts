@@ -31,14 +31,6 @@ export function postgresDetectionStore(
           })
         : undefined;
     },
-    bindings: (page) =>
-      listJsonbKeyset(
-        connection,
-        scope,
-        "escalator_detection_binding",
-        page,
-        serviceEnvironmentSchema.parse,
-      ),
     async putBinding(value, expected) {
       const result =
         expected === null

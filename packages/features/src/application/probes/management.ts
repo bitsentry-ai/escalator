@@ -1,5 +1,4 @@
 import {
-  hasCapability,
   probeSchema,
   signalSourceSchema,
   type Actor,
@@ -19,33 +18,25 @@ import {
 import { PersistenceError } from "../ports/persistence.js";
 import type { ProbeRepository, ProbeTransaction } from "./ports.js";
 import { scheduleProbe } from "./execute.js";
+import { assertProbeCapacity } from "./capacity.js";
+import { authorizeMonitor, MonitorManagementError } from "./monitor-access.js";
 import {
-  assertProbeCapacity,
-  probeLimitsSchema,
-  defaultProbeLimits,
-  type ProbeLimits,
-} from "./capacity.js";
-export class ProbeManagementError extends Error {
-  constructor(readonly code: "forbidden" | "conflict" | "destination_denied") {
-    super(code);
-  }
-}
-function authorize(actor: Actor, write = false) {
-  if (!hasCapability(actor.role, write ? "service:manage" : "service:read"))
-    throw new ProbeManagementError("forbidden");
-}
+  defaultMonitorLimits,
+  monitorLimitsSchema,
+  type MonitorLimits,
+} from "./monitor-limits.js";
 /** Deployment policy is injected by the host; callers can never modify its allowed destinations. */
 export class ProbeManagement {
-  private readonly limits: ProbeLimits;
+  private readonly limits: MonitorLimits;
   constructor(
     private readonly repository: ProbeRepository,
     private readonly newId: () => string,
     private readonly destinations: {
       target(url: string, scope: WorkspaceId): unknown;
     },
-    limits: ProbeLimits = { ...defaultProbeLimits },
+    limits: MonitorLimits = { ...defaultMonitorLimits },
   ) {
-    this.limits = probeLimitsSchema.parse(limits);
+    this.limits = monitorLimitsSchema.parse(limits);
   }
   private destination(probe: Probe) {
     if (probe.enabled)
@@ -57,7 +48,7 @@ export class ProbeManagement {
           throw new Error("Credentialed probe requires HTTPS");
         this.destinations.target(probe.config.url, probe.workspaceId);
       } catch {
-        throw new ProbeManagementError("destination_denied");
+        throw new MonitorManagementError("destination_denied");
       }
   }
   private audit(
@@ -78,14 +69,14 @@ export class ProbeManagement {
     });
   }
   async list(actor: Actor, input: { after?: string; limit?: number } = {}) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const page = probePageSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, (tx) =>
       tx.probes.list(page),
     );
   }
   async get(actor: Actor, input: { id: string }) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const { id } = probeIdInputSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       const probe = await tx.probes.get(id);
@@ -113,7 +104,7 @@ export class ProbeManagement {
     actor: Actor,
     input: { id: string; after?: string; limit?: number },
   ) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const { id, ...page } = probeHistorySchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       if (!(await tx.probes.get(id))) throw new PersistenceError("not_found");
@@ -121,7 +112,7 @@ export class ProbeManagement {
     });
   }
   async create(actor: Actor, input: CreateProbeInput) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const fields = createProbeSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       await tx.probes.lockCapacity();
@@ -155,21 +146,21 @@ export class ProbeManagement {
         }),
       );
       if (!(await tx.probes.put(probe, null)))
-        throw new ProbeManagementError("conflict");
+        throw new MonitorManagementError("conflict");
       await scheduleProbe(tx, probe, tx.now);
       await this.audit(tx, actor, probe, "probe.created");
       return probe;
     });
   }
   async update(actor: Actor, input: UpdateProbeInput) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, expectedVersion, ...fields } = updateProbeSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       await tx.probes.lockCapacity();
       const current = await tx.probes.lock(id);
       if (!current) throw new PersistenceError("not_found");
       if (current.version !== expectedVersion)
-        throw new ProbeManagementError("conflict");
+        throw new MonitorManagementError("conflict");
       const probe = probeSchema.parse({
         ...current,
         ...fields,
@@ -183,14 +174,14 @@ export class ProbeManagement {
     });
   }
   async disable(actor: Actor, input: { id: string; expectedVersion: number }) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, expectedVersion } = disableProbeSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       await tx.probes.lockCapacity();
       const current = await tx.probes.lock(id);
       if (!current) throw new PersistenceError("not_found");
       if (current.version !== expectedVersion)
-        throw new ProbeManagementError("conflict");
+        throw new MonitorManagementError("conflict");
       return this.save(
         tx,
         actor,
@@ -215,7 +206,7 @@ export class ProbeManagement {
     const source = await tx.sources.get(probe.sourceId);
     if (!source) throw new PersistenceError("not_found");
     if (!(await tx.probes.put(probe, expected)))
-      throw new ProbeManagementError("conflict");
+      throw new MonitorManagementError("conflict");
     if (
       !(await tx.sources.replace(
         {
@@ -228,7 +219,7 @@ export class ProbeManagement {
         source.version,
       ))
     )
-      throw new ProbeManagementError("conflict");
+      throw new MonitorManagementError("conflict");
     await scheduleProbe(tx, probe, tx.now);
     await this.audit(tx, actor, probe, action);
     return probe;

@@ -2,7 +2,6 @@ import test from "node:test";
 import type { PoolClient, QueryResult } from "pg";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import {
   workspaceIdSchema,
   responderIdSchema,
@@ -15,13 +14,10 @@ import { seedSignalFixture } from "@escalator-test/signals";
 import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
 import { PostgresInvestigationSourceCatalog } from "../../src/platform/database/investigation-source-catalog.repository.js";
 import { PostgresInvestigationSettingsRepository } from "../../src/platform/database/repositories.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 const skip = !testDatabaseConfigured();
 async function fixture() {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
+  const database = await migratedFixture();
   try {
     const workspaceId = workspaceIdSchema.parse("settings_" + randomUUID());
     const other = workspaceIdSchema.parse("settings_" + randomUUID());

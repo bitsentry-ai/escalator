@@ -13,8 +13,7 @@ import {
   effectiveRetention,
   defaultRetentionCeilings,
 } from "./policy-management.js";
-import type { ReplayPruneBatch } from "./prune.js";
-import { planSourceReplayPrune } from "./source-plan.js";
+import { planReplayPrune, type ReplayPruneBatch } from "./prune.js";
 import { compareCodeUnits } from "../../contracts/ordering.js";
 type Candidate = ReplayPruneBatch["candidates"][number];
 export type ReplayPruneCursor = Pick<Candidate, "observedAt" | "kind" | "id">;
@@ -104,7 +103,7 @@ function assertPruneSnapshot(
 /** Where the next sweep resumes, and whether this source's sweep is complete. */
 function pruneResumePoint(
   snapshot: PruneSnapshot,
-  plan: ReturnType<typeof planSourceReplayPrune>,
+  plan: ReturnType<typeof planReplayPrune>,
   after: ReplayPruneCursor | null,
 ) {
   const previous = snapshot.candidates.at(-1) ?? after;
@@ -159,10 +158,16 @@ export async function pruneReplayInTransaction(
     snapshot.policy ?? defaultReplayRetention,
     ceilings,
   );
-  const plan = planSourceReplayPrune(
+  // Protection within this batch is a lower bound, not a usage report. The plan uses it only to
+  // check accounting; its selection depends on the candidate flags and the committed total.
+  const protectedBytes = snapshot.candidates.reduce(
+    (total, row) => total + (row.protected ? row.bytes : 0),
+    0,
+  );
+  const plan = planReplayPrune(
     settings,
     snapshot.databaseNow,
-    snapshot.retainedBytes,
+    { retainedBytes: snapshot.retainedBytes, protectedBytes },
     {
       workspaceId: tx.workspaceId,
       sourceId,
@@ -177,12 +182,6 @@ export async function pruneReplayInTransaction(
         deletedBytes: 0,
         retainedBytes: snapshot.retainedBytes,
       };
-  if (
-    result.deletedRows !== plan.selected.length ||
-    result.deletedBytes !== plan.plannedBytes ||
-    result.retainedBytes !== snapshot.retainedBytes - plan.plannedBytes
-  )
-    throw new Error("Retention deletion/accounting mismatch");
   if (result.deletedRows)
     await tx.audit.append({
       id: auditId,

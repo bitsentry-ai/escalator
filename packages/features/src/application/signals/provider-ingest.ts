@@ -13,7 +13,7 @@ import {
   glitchTipIngestionToken,
   normalizeGlitchTipAlert,
 } from "../../adapters/intake/glitchtip.js";
-import { SignalIngressError, signalTokenDigest } from "./ingest.js";
+import { SignalIngressError, bearerSignalToken, signalTokenDigest } from "./ingest.js";
 import { recordSignal } from "./record.js";
 import type { SignalRepository, SignalTransaction } from "./ports.js";
 import type { SourceVerificationSecrets } from "./source-secrets.js";
@@ -106,9 +106,7 @@ export class ProviderIntake {
     const token =
       request.provider === "glitchtip"
         ? glitchTipIngestionToken(request.authorization)
-        : /^Bearer (esi_[A-Za-z0-9_-]{43})$/i.exec(
-            request.authorization ?? "",
-          )?.[1];
+        : bearerSignalToken(request.authorization);
     const hash = deliveryHash(signed, request.reference, token);
     if (!hash) throw new SignalIngressError("invalid_token");
     const context = await this.repository.findTokenContext(hash);

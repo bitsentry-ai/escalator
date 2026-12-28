@@ -3,6 +3,16 @@ import type { Environment, Service } from "../../contracts/index.js";
 import { styles } from "../incidents/styles.js";
 
 const CONFLICT = "conflict.message";
+/** Rows just created or fetched come first; the listed page may not hold them yet. */
+export function mergeById<T extends { id: string }>(
+  fresh: readonly T[],
+  listed: readonly T[],
+): T[] {
+  return [
+    ...fresh,
+    ...listed.filter((row) => !fresh.some((item) => item.id === row.id)),
+  ];
+}
 /** Save state for an editor; `error` is a translation key. With `reloadable`, a
  * save refused because the item changed (HTTP 409) says so until it is loaded. */
 export function useSubmitState(failed: string, reloadable = false) {

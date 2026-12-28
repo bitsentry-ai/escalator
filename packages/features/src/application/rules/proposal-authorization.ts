@@ -1,5 +1,5 @@
 import { RuleRequestError } from "./request-error.js";
-import { createHash } from "node:crypto";
+import { hash } from "../json.js";
 import { hasCapability } from "../../contracts/identity.js";
 import {
   ruleProposalSchema,
@@ -15,8 +15,6 @@ import { modelProfileSchema } from "../../contracts/model-profile.js";
 import { compareUtcTimestamps } from "../../contracts/timestamps.js";
 import { PersistenceError } from "../ports/persistence.js";
 import type { RuleProposalTransaction } from "./proposal-ports.js";
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export async function loadRuleProposalSource(
   tx: RuleProposalTransaction,
   id: string,

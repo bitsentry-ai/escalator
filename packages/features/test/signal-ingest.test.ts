@@ -13,6 +13,7 @@ import {
 import type { SignalRepository } from "../src/application/signals/ports.js";
 import { MemorySignalRepository } from "./conformance/memory-signals.js";
 import { seedSignalFixture, fixtureToken } from "./conformance/signals.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 
 const scope = workspaceIdSchema.parse("ingest-workspace");
 const input = {
@@ -147,21 +148,7 @@ test("disabling a source prevents new signal acceptance", async () => {
 });
 test("failed audit rolls back event and processing intent, allowing retry", async () => {
   const { repository, token, intake } = await setup();
-  const wrapped: SignalRepository = {
-    findTokenContext: (hash) => repository.findTokenContext(hash),
-    transaction: (scope, run) =>
-      repository.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const wrapped = withFailingAudit(repository);
   await assert.rejects(
     new SignalIntake(wrapped).accept("source", token, input),
     /audit unavailable/,

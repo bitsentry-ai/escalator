@@ -2,7 +2,9 @@ import {
   PersistenceError,
   type EntityRepository,
   type FoundationTransaction,
+  type PageRequest,
 } from "./persistence.js";
+import { assertOpaquePage } from "./tx-helpers.js";
 import type { WorkspaceId } from "../../contracts/index.js";
 
 /** Adapters use the same fail-closed lifetime, including caught operation errors. */
@@ -28,6 +30,14 @@ export class TransactionGuard {
       this.failure ??= { cause };
       throw cause;
     }
+  }
+
+  /** Rejects an invalid page request before the read reaches the store. */
+  page<T>(input: PageRequest, read: () => Promise<T>): Promise<T> {
+    return this.operation(() => {
+      assertOpaquePage(input);
+      return read();
+    });
   }
 
   close(): void {

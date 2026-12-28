@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  ModelDestinationPolicy,
-  type ModelEgressRules,
-} from "@bitsentry-escalator/features/investigation";
+import { ModelDestinationPolicy } from "@bitsentry-escalator/features/investigation";
 const schema = z.strictObject({
   enabled: z.boolean().default(false),
   concurrency: z.number().int().min(1).max(4).default(1),
@@ -32,7 +29,7 @@ export class StandaloneInvestigationDeployment {
     this.enabled = value.enabled;
     this.concurrency = value.concurrency;
     this.pollEveryMs = value.pollEveryMs;
-    this.policy = new ModelDestinationPolicy(value.egress as ModelEgressRules);
+    this.policy = new ModelDestinationPolicy(value.egress);
   }
   static fromJSON(raw: string | undefined) {
     try {

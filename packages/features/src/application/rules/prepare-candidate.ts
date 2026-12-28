@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "../json.js";
 import { opaqueIdSchema } from "../../contracts/identity.js";
 import {
   storedRuleReplaySnapshotSchema,
@@ -48,12 +48,7 @@ function assertTrainingCapture(
   const s = source.snapshot;
   if (candidateId === s.version.id)
     throw new Error("Candidate requires a new rule ID");
-  if (
-    s.evaluation ||
-    s.candidateEvaluation ||
-    createHash("sha256").update(JSON.stringify(s)).digest("hex") !==
-      source.inputHash
-  )
+  if (s.evaluation || s.candidateEvaluation || hash(s) !== source.inputHash)
     throw new Error("Invalid training capture");
 }
 function addSample(bucket: DayBucket, sample: TrainingSample): void {

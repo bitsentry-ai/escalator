@@ -12,6 +12,7 @@ import type {
 import {
   channelNotificationSchema,
   decodeChannelSecret,
+  failedSend,
 } from "./validation.js";
 /** The injected transport is responsible for validated, pinned egress, never raw fetch. */
 export class WebhookChannel implements NotificationChannel {
@@ -65,13 +66,7 @@ export class WebhookChannel implements NotificationChannel {
         },
       );
     } catch {
-      return started
-        ? { outcome: "unknown", retryable: true }
-        : {
-            outcome: "rejected",
-            retryable: true,
-            reason: "secret_unavailable",
-          };
+      return failedSend(started);
     }
   }
 }

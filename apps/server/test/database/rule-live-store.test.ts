@@ -13,7 +13,7 @@ import {
 import { readMigrations } from "../../src/platform/database/migrate.js";
 import { postgresRuleLiveStore } from "../../src/platform/database/postgres-rule-live.store.js";
 import { postgresRulePolicyStore } from "../../src/platform/database/postgres-rule-policy.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { postgresFixture, postgresTestOptions } from "./postgres-fixture.js";
 const scope = workspaceIdSchema.parse("rules-org"),
   at = "2026-10-07T00:01:00.000Z";
 function record() {
@@ -81,11 +81,7 @@ test("missing retained stream fails rather than fabricating coverage", async () 
 });
 test(
   "a late evaluation never overwrites newer, reactivated or retired rule state",
-  {
-    skip: testDatabaseConfigured()
-      ? false
-      : "No disposable PostgreSQL test database configured",
-  },
+  postgresTestOptions,
   async () => {
     const database = await postgresFixture(
       (await readMigrations(resolve("migrations"))).filter(

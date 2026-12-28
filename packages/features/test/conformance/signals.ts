@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +15,7 @@ import type {
   SignalTransaction,
   DurableWorkStore,
 } from "@bitsentry-escalator/features/application";
+import { conformanceTest } from "./register.js";
 export interface SignalFixture {
   repository: SignalRepository;
   work: DurableWorkStore;
@@ -102,12 +102,9 @@ export function signalConformance(
   create: () => Promise<SignalFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ): void {
-  const register =
-    options.register ??
-    ((name, run) => test(name, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (f: SignalFixture, a: WorkspaceId, b: WorkspaceId) => Promise<void>,

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import type { InvestigationPersistenceFixture } from "./investigations.js";
+import {
+  fixtureScenario,
+  type InvestigationPersistenceFixture,
+  type Register,
+} from "./investigations.js";
 import type { InvestigationReportRepository } from "../../src/application/investigation-report/reader.js";
 import { projectInvestigationView } from "../../src/application/investigation-report/project.js";
 import { responderIdSchema } from "../../src/contracts/index.js";
@@ -10,20 +14,9 @@ export interface InvestigationReportFixture extends InvestigationPersistenceFixt
 export function investigationReportConformance(
   name: string,
   create: () => Promise<InvestigationReportFixture>,
-  register: (name: string, run: () => Promise<void>) => void,
+  register: Register,
 ) {
-  const scenario = (
-    title: string,
-    run: (f: InvestigationReportFixture) => Promise<void>,
-  ) =>
-    register(`${name}: ${title}`, async () => {
-      const f = await create();
-      try {
-        await run(f);
-      } finally {
-        await f.dispose();
-      }
-    });
+  const scenario = fixtureScenario(name, create, register);
   const actor = (f: InvestigationReportFixture) => ({
     workspaceId: f.intent.scope.workspaceId,
     responderId: responderIdSchema.parse("primary"),

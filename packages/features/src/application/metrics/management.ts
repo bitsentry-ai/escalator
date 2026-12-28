@@ -1,5 +1,4 @@
 import {
-  hasCapability,
   metricMonitorSchema,
   signalSourceSchema,
   type Actor,
@@ -19,33 +18,28 @@ import {
 import { PersistenceError } from "../ports/persistence.js";
 import type { MetricsRepository, MetricsTransaction } from "./ports.js";
 import { scheduleMetric } from "./jobs.js";
+import { assertMetricCapacity } from "./capacity.js";
 import {
-  assertMetricCapacity,
-  metricLimitsSchema,
-  defaultMetricLimits,
-  type MetricLimits,
-} from "./capacity.js";
-export class MetricManagementError extends Error {
-  constructor(readonly code: "forbidden" | "conflict" | "destination_denied") {
-    super(code);
-  }
-}
-function authorize(actor: Actor, write = false) {
-  if (!hasCapability(actor.role, write ? "service:manage" : "service:read"))
-    throw new MetricManagementError("forbidden");
-}
+  authorizeMonitor,
+  MonitorManagementError,
+} from "../probes/monitor-access.js";
+import {
+  defaultMonitorLimits,
+  monitorLimitsSchema,
+  type MonitorLimits,
+} from "../probes/monitor-limits.js";
 /** Deployment policy is injected by the host; callers can never modify its allowed destinations. */
 export class MetricManagement {
-  private readonly limits: MetricLimits;
+  private readonly limits: MonitorLimits;
   constructor(
     private readonly repository: MetricsRepository,
     private readonly newId: () => string,
     private readonly destinations: {
       target(url: string, scope: WorkspaceId): unknown;
     },
-    limits: MetricLimits = { ...defaultMetricLimits },
+    limits: MonitorLimits = { ...defaultMonitorLimits },
   ) {
-    this.limits = metricLimitsSchema.parse(limits);
+    this.limits = monitorLimitsSchema.parse(limits);
   }
   private destination(metric: MetricMonitor) {
     if (metric.enabled)
@@ -60,7 +54,7 @@ export class MetricManagement {
           metric.workspaceId,
         );
       } catch {
-        throw new MetricManagementError("destination_denied");
+        throw new MonitorManagementError("destination_denied");
       }
   }
   private audit(
@@ -81,14 +75,14 @@ export class MetricManagement {
     });
   }
   async list(actor: Actor, input: { after?: string; limit?: number } = {}) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const page = metricPageSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, (tx) =>
       tx.metrics.list(page),
     );
   }
   async get(actor: Actor, input: { id: string }) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const { id } = metricIdInputSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       const metric = await tx.metrics.lock(id);
@@ -111,7 +105,7 @@ export class MetricManagement {
     actor: Actor,
     input: { id: string; after?: string; limit?: number },
   ) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const { id, ...page } = metricHistorySchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       if (!(await tx.metrics.get(id))) throw new PersistenceError("not_found");
@@ -119,7 +113,7 @@ export class MetricManagement {
     });
   }
   async create(actor: Actor, input: CreateMetricInput) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const fields = createMetricSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       await tx.metrics.lockCapacity();
@@ -153,21 +147,21 @@ export class MetricManagement {
         }),
       );
       if (!(await tx.metrics.put(metric, null)))
-        throw new MetricManagementError("conflict");
+        throw new MonitorManagementError("conflict");
       await scheduleMetric(tx, metric, tx.now);
       await this.audit(tx, actor, metric, "metric.created");
       return metric;
     });
   }
   async update(actor: Actor, input: UpdateMetricInput) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, expectedVersion, ...fields } = updateMetricSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       await tx.metrics.lockCapacity();
       const current = await tx.metrics.lock(id);
       if (!current) throw new PersistenceError("not_found");
       if (current.version !== expectedVersion)
-        throw new MetricManagementError("conflict");
+        throw new MonitorManagementError("conflict");
       const metric = metricMonitorSchema.parse({
         ...current,
         ...fields,
@@ -181,14 +175,14 @@ export class MetricManagement {
     });
   }
   async disable(actor: Actor, input: { id: string; expectedVersion: number }) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, expectedVersion } = disableMetricSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       await tx.metrics.lockCapacity();
       const current = await tx.metrics.lock(id);
       if (!current) throw new PersistenceError("not_found");
       if (current.version !== expectedVersion)
-        throw new MetricManagementError("conflict");
+        throw new MonitorManagementError("conflict");
       return this.save(
         tx,
         actor,
@@ -213,7 +207,7 @@ export class MetricManagement {
     const source = await tx.sources.get(metric.sourceId);
     if (!source) throw new PersistenceError("not_found");
     if (!(await tx.metrics.put(metric, expected)))
-      throw new MetricManagementError("conflict");
+      throw new MonitorManagementError("conflict");
     if (
       !(await tx.sources.replace(
         {
@@ -226,7 +220,7 @@ export class MetricManagement {
         source.version,
       ))
     )
-      throw new MetricManagementError("conflict");
+      throw new MonitorManagementError("conflict");
     await scheduleMetric(tx, metric, tx.now);
     await this.audit(tx, actor, metric, action);
     return metric;

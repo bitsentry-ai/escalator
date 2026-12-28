@@ -13,7 +13,6 @@ export class DeploymentWatchReader {
     private readonly access: DeploymentAccess<DeploymentWatchTransaction>,
   ) {}
   read(token: string, id: string): Promise<DeploymentWatchView> {
-    opaqueIdSchema.parse(id);
     return this.access.run(token, "deployment:read", async ({ tx, target }) => {
       return readDeploymentWatch(tx, target, id);
     });

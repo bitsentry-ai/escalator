@@ -19,8 +19,8 @@ export {
 export {
   modelProfileSchema,
   type ModelProfile,
-  type ModelProfileReader,
-} from "./models/profiles.js";
+} from "../contracts/model-profile.js";
+export type { ModelProfileReader } from "./models/profiles.js";
 export {
   ScopedModelResolver,
   ModelExecutionError,
@@ -29,7 +29,6 @@ export {
 export { ValidatedEvidenceReader } from "./evidence/validated-reader.js";
 export {
   redactEvidence,
-  redactEvidenceText,
   type RedactedEvidenceText,
 } from "./evidence/redaction.js";
 export {

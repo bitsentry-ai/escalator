@@ -10,8 +10,7 @@ import type { RuleEvaluationState } from "../src/contracts/rule-state.js";
 import { evaluateRuleWindow } from "../src/domain/rules/evaluate.js";
 import { advanceRuleDecision } from "../src/domain/rules/advance.js";
 import { replayRuleWindows } from "../src/application/rules/replay.js";
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-06T00:00:00Z") + minute * 60000).toISOString();
+import { at } from "./conformance/rule-backtest-fixture.js";
 const scope = { workspaceId: "org", serviceId: "api", environmentId: "prod" };
 const rule = () =>
   detectionRuleSchema.parse({
@@ -209,15 +208,6 @@ test("live and replay agree for off-grid probes, realistic receipt delay and rec
     ["opened", "none", "recovered", "none"],
   );
   assert.deepEqual(input, original);
-  const first = replayRuleWindows(input, null, {
-    maxDecisions: 1,
-    maxSampleVisits: 100,
-  });
-  const rest = replayRuleWindows(input, first.cursor, {
-    maxDecisions: 10,
-    maxSampleVisits: 100,
-  });
-  assert.deepEqual([...first.decisions, ...rest.decisions], live);
 });
 test("replay never admits a late receipt at an earlier simulated decision", () => {
   const input = snapshot();

@@ -7,6 +7,7 @@ import {
   emailCredentialsSchema,
   type EmailCredentials,
 } from "../../contracts/email-credentials.js";
+import { withoutControlCharacters } from "../../contracts/text.js";
 import type {
   ChannelNotification,
   ChannelSendResult,
@@ -15,6 +16,7 @@ import type {
 import {
   channelNotificationSchema,
   decodeChannelSecret,
+  failedSend,
 } from "./validation.js";
 export interface EmailTransport {
   /** Must bound total duration and close the pinned socket when aborted. */
@@ -34,12 +36,7 @@ export class EmailChannel implements NotificationChannel {
     use: SecretUse,
   ): Promise<ChannelSendResult> {
     const parsed = channelNotificationSchema.safeParse(notification);
-    if (
-      !parsed.success ||
-      Array.from(notification.title).some(
-        (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
-      )
-    )
+    if (!parsed.success || !withoutControlCharacters(notification.title))
       return {
         outcome: "rejected",
         retryable: false,
@@ -96,13 +93,7 @@ export class EmailChannel implements NotificationChannel {
         },
       );
     } catch {
-      return started
-        ? { outcome: "unknown", retryable: true }
-        : {
-            outcome: "rejected",
-            retryable: true,
-            reason: "secret_unavailable",
-          };
+      return failedSend(started);
     }
   }
 }

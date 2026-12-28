@@ -7,7 +7,7 @@ import {
   responderIdSchema,
   type Actor,
 } from "../src/contracts/index.js";
-import type { FoundationRepository } from "../src/application/ports/persistence.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 const now = "2026-09-19T00:00:00.000Z";
 async function fixture() {
   const repository = new MemoryFoundationRepository({
@@ -92,20 +92,7 @@ test("duplicate service keys and audit failure roll back the complete mutation",
   await assert.rejects(f.services.createService(f.actor, input), {
     code: "already_exists",
   });
-  const failing: FoundationRepository = {
-    transaction: (scope, work) =>
-      f.repository.transaction(scope, (tx) =>
-        work({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository);
   await assert.rejects(
     new ServiceUseCases(failing, f.ids).createService(f.actor, {
       ...input,

@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { probeConformance, seedProbeFixture } from "@escalator-test/probes";
 import {
   workspaceIdSchema,
@@ -10,34 +9,26 @@ import {
   observeProbe,
   probeJobId,
 } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 probeConformance(
   "standalone PostgreSQL probes",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresProbeRepository(fixture.app),
       work: new PostgresWorkStore(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 test(
   "populated probe tables enforce scope and observation receipts reject updates",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repository = new PostgresProbeRepository(fixture.app);
       const scope = workspaceIdSchema.parse("probe_rls");
@@ -107,9 +98,9 @@ test(
 
 test(
   "capacitySummary computes exact numeric units, excludes candidate, and fails on corrupt rows",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repository = new PostgresProbeRepository(fixture.app);
       const scope = workspaceIdSchema.parse("probe_cap");

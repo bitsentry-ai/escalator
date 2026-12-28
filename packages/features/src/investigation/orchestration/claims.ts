@@ -16,6 +16,7 @@ import type {
   InvestigationRunResult,
   InvestigationTraceEvent,
 } from "../ports/index.js";
+import { sameJson } from "../../application/json.js";
 /** Serialization validation only. The host must authenticate runtime/scope and the DB lease. */
 export const investigationClaimSchema = z.strictObject({
   id: opaqueIdSchema,
@@ -37,8 +38,6 @@ export class InvalidInvestigationResult extends Error {
     super("Investigation result does not match its claim");
   }
 }
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
 /** An item is in the claim's scope, matches its reported reference, answers a claimed query, and is on time. */
 function evidenceItemValid(
   item: InvestigationRunResult["evidence"][number],
@@ -47,14 +46,14 @@ function evidenceItemValid(
 ): boolean {
   const ref = item.reference;
   return (
-    same(item.scope, claim.scope) &&
-    same(refs.get(ref.id), ref) &&
+    sameJson(item.scope, claim.scope) &&
+    sameJson(refs.get(ref.id), ref) &&
     Boolean(item.text.trim()) &&
     claim.sources.some(
       (query) =>
         query.kind === ref.kind &&
         query.sourceId === ref.sourceId &&
-        same(query.window, item.window),
+        sameJson(query.window, item.window),
     ) &&
     !(
       Date.parse(ref.observedAt) < Date.parse(item.window.from) ||
@@ -76,7 +75,10 @@ export function validateInvestigationResult(
   const parsed = resultSchema.safeParse(input);
   if (!parsed.success) throw new InvalidInvestigationResult();
   const result = parsed.data;
-  if (result.report.id !== claim.id || !same(result.report.scope, claim.scope))
+  if (
+    result.report.id !== claim.id ||
+    !sameJson(result.report.scope, claim.scope)
+  )
     throw new InvalidInvestigationResult();
   const { usage } = result.report;
   validateUsage(claim, usage);
@@ -94,7 +96,7 @@ export function validateInvestigationResult(
     ids.add(item.reference.id);
   }
   for (const unavailable of result.report.unavailable)
-    if (!claim.sources.some((query) => same(query, unavailable.query)))
+    if (!claim.sources.some((query) => sameJson(query, unavailable.query)))
       throw new InvalidInvestigationResult();
   if (
     result.report.status === "complete" &&

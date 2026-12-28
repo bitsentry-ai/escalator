@@ -1,23 +1,13 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import {
   createRuleDraftSchema,
-  investigationSourceOptionsInputSchema,
-  type IncidentPageInput,
   type RuleCatalogView,
 } from "../../contracts/index.js";
 import { Choice } from "../labels/Choice.js";
 import { styles } from "../incidents/styles.js";
-import type { RulesProps } from "./types.js";
+import { useSourceOptions } from "./useSourceOptions.js";
+import { ruleNumberFields, type RulesProps } from "./types.js";
 import { SaveError, useSubmitState } from "../shared/editor-helpers.js";
-const numberFields = [
-  "windowSeconds",
-  "stepSeconds",
-  "collectionDelaySeconds",
-  "minimumSamples",
-  "persistenceSeconds",
-  "recoverySeconds",
-  "cooldownSeconds",
-] as const;
 const KIND_FIELDS = {
   probe: ["failure", "duration_ms"],
   metric: ["requests", "errors", "error_rate"],
@@ -28,7 +18,7 @@ const DEFAULT_FIELD = {
   metric: "error_rate",
   signal: "events",
 } as const;
-function minimumFor(key: (typeof numberFields)[number]): number {
+function minimumFor(key: (typeof ruleNumberFields)[number]): number {
   if (key === "windowSeconds" || key === "stepSeconds") return 60;
   if (key === "minimumSamples") return 1;
   return 0;
@@ -61,7 +51,7 @@ export function RuleEditor({
       String(d?.selector.kind === "metric" ? d.selector.minimumRequests : 1),
     );
   const [numbers, setNumbers] = useState<
-    Record<(typeof numberFields)[number], string>
+    Record<(typeof ruleNumberFields)[number], string>
   >({
     windowSeconds: String(d?.windowSeconds ?? 60),
     stepSeconds: String(d?.stepSeconds ?? 60),
@@ -72,26 +62,7 @@ export function RuleEditor({
     cooldownSeconds: String(d?.cooldownSeconds ?? 0),
   });
   const action = useSubmitState("rules.actionError", Boolean(view));
-  const sources = useCallback(
-    async (page: IncidentPageInput) => {
-      const result = await client.sources(
-        investigationSourceOptionsInputSchema.parse({
-          ...scope,
-          ...page,
-          kind: kind === "signal" ? "alert" : kind,
-        }),
-      );
-      return {
-        items: result.items.map((row) => ({
-          id: row.sourceId,
-          name: row.name,
-          enabled: row.enabled,
-        })),
-        next: result.next,
-      };
-    },
-    [client, scope.serviceId, scope.environmentId, kind],
-  );
+  const sources = useSourceOptions(client, scope, kind);
   function save() {
     void action.run(
       async () => {
@@ -111,7 +82,7 @@ export function RuleEditor({
             aggregation,
             severity,
             ...Object.fromEntries(
-              numberFields.map((key) => [key, Number(numbers[key])]),
+              ruleNumberFields.map((key) => [key, Number(numbers[key])]),
             ),
             trigger: { operator: triggerOperator, value: Number(trigger) },
             recovery: { operator: recoveryOperator, value: Number(recovery) },
@@ -157,7 +128,7 @@ export function RuleEditor({
               setKind(next);
               setSource("");
               setField(DEFAULT_FIELD[next]);
-              setAggregation(next === "signal" ? "count" : "maximum");
+              setAggregation("maximum");
             }}
           >
             {["probe", "metric"].map((value) => (
@@ -212,7 +183,7 @@ export function RuleEditor({
             ))}
           </select>
         </label>
-        {numberFields.map((key) => (
+        {ruleNumberFields.map((key) => (
           <label style={styles.label} key={key}>
             {t(`rules.${key}`)}
             <input

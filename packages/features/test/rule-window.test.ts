@@ -8,14 +8,13 @@ import {
   type RuleWindow,
 } from "../src/contracts/rules.js";
 import { evaluateRuleWindow } from "../src/domain/rules/evaluate.js";
+import { at } from "./conformance/rule-backtest-fixture.js";
 
 const scope = {
   workspaceId: "org-one",
   serviceId: "api",
   environmentId: "production",
 };
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-06T00:00:00Z") + minute * 60000).toISOString();
 function rule(): DetectionRule {
   return detectionRuleSchema.parse({
     languageVersion: 1,

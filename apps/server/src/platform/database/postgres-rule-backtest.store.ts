@@ -1,6 +1,9 @@
 import type { PoolClient } from "pg";
 import {
   incidentLabelSchema,
+  type DetectionRule,
+  type IncidentLabel,
+  type RuleReplaySnapshot,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
 import {
@@ -9,6 +12,35 @@ import {
   encodeRuleBacktest,
   type RuleBacktestStore,
 } from "@bitsentry-escalator/features/application";
+/** Labels of the rule's stream that were reviewed by `snapshotAt` and overlap the decisions. */
+export async function reviewedLabels(
+  db: PoolClient,
+  scope: WorkspaceId,
+  rule: DetectionRule,
+  window: Pick<
+    RuleReplaySnapshot,
+    "snapshotAt" | "firstDecisionAt" | "lastDecisionAt"
+  >,
+): Promise<IncidentLabel[]> {
+  const { rows } = await db.query<{ data: Record<string, unknown> }>(
+    `SELECT data FROM escalator_incident_label WHERE workspace_id=$1 AND service_id=$2 AND environment_id=$3 AND stream_kind=$4 AND stream_id=$5 AND status='reviewed'
+    AND (data->>'reviewedAt')::timestamptz<=$6::timestamptz AND (data->>'startedAt')::timestamptz<=$8::timestamptz AND (data->>'endedAt')::timestamptz>$7::timestamptz ORDER BY id LIMIT 1001`,
+    [
+      scope,
+      rule.serviceId,
+      rule.environmentId,
+      rule.selector.kind,
+      rule.selector.streamId,
+      window.snapshotAt,
+      window.firstDecisionAt,
+      window.lastDecisionAt,
+    ],
+  );
+  if (rows.length > 1000) throw new Error("Reviewed label bound exceeded");
+  return rows.map((r) =>
+    incidentLabelSchema.parse({ ...r.data, workspaceId: scope }),
+  );
+}
 export function postgresRuleBacktestStore(
   db: PoolClient,
   scope: WorkspaceId,
@@ -33,27 +65,8 @@ export function postgresRuleBacktestStore(
       if (rows.length > 44641) throw new Error("Replay chunk bound exceeded");
       return rows.map((r) => decodeRuleReplayChunk(scope, r.data));
     },
-    async labels(snapshot) {
-      const rule = snapshot.version.definition;
-      const { rows } = await db.query<{ data: Record<string, unknown> }>(
-        `SELECT data FROM escalator_incident_label WHERE workspace_id=$1 AND service_id=$2 AND environment_id=$3 AND stream_kind=$4 AND stream_id=$5 AND status='reviewed'
-    AND (data->>'reviewedAt')::timestamptz<=$6::timestamptz AND (data->>'startedAt')::timestamptz<=$8::timestamptz AND (data->>'endedAt')::timestamptz>$7::timestamptz ORDER BY id LIMIT 1001`,
-        [
-          scope,
-          rule.serviceId,
-          rule.environmentId,
-          rule.selector.kind,
-          rule.selector.streamId,
-          snapshot.snapshotAt,
-          snapshot.firstDecisionAt,
-          snapshot.lastDecisionAt,
-        ],
-      );
-      if (rows.length > 1000) throw new Error("Reviewed label bound exceeded");
-      return rows.map((r) =>
-        incidentLabelSchema.parse({ ...r.data, workspaceId: scope }),
-      );
-    },
+    labels: (snapshot) =>
+      reviewedLabels(db, scope, snapshot.version.definition, snapshot),
     async get(runId) {
       const { rows } = await db.query<{ data: unknown }>(
         "SELECT data FROM escalator_rule_backtest WHERE workspace_id=$1 AND run_id=$2",

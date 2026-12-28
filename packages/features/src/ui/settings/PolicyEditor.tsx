@@ -79,7 +79,6 @@ export function PolicyEditor({
     Boolean(initial),
   );
   function save() {
-    if (!canManage) return;
     if (draft.enabled && (!primaryReviewed || !peerReviewed)) {
       setError("policy.reviewRequired");
       return;

@@ -334,24 +334,6 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
       return undefined;
     return { row, claim };
   }
-  async readClaim(key: {
-    workspaceId: WorkspaceId;
-    id: string;
-    runtimeId: string;
-    claimToken: string;
-  }): Promise<InvestigationClaim | undefined> {
-    return this.scoped(key.workspaceId, async (db) => {
-      const row = await this.locked(db, key.workspaceId, key.id);
-      if (
-        !row?.live ||
-        row.runtime_id !== key.runtimeId ||
-        row.lease_token !== key.claimToken
-      )
-        return undefined;
-      return (await this.fence(db, this.claimValue(key.workspaceId, row)))
-        ?.claim;
-    });
-  }
   /** Standalone-only encrypted envelope projection, never exposed as a machine endpoint. */
   async readModelSecret(input: InvestigationClaim, secretId: string) {
     const claim = investigationClaimSchema.parse(input);
@@ -640,12 +622,7 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
     return this.scoped(input.scope.workspaceId, async (db) => {
       const value = await this.fence(db, input);
       if (!value) return false;
-      let checked;
-      try {
-        checked = validateInvestigationTrace(value.claim, event);
-      } catch {
-        return false;
-      }
+      const checked = validateInvestigationTrace(value.claim, event);
       const prior = await db.query<{ data: unknown }>(
         `SELECT t.data FROM escalator_investigation_trace t JOIN escalator_job j ON j.workspace_id=t.workspace_id AND j.id=t.investigation_id WHERE t.workspace_id=$1 AND t.investigation_id=$2 AND t.sequence=$3 AND t.attempt=$5 AND j.state='running' AND j.lease_token=$4 AND j.lease_expires_at>clock_timestamp()`,
         [

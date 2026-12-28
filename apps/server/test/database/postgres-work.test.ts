@@ -1,16 +1,12 @@
-import { resolve } from "node:path";
 import { workConformance } from "@escalator-test/work";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 import type { WorkLease } from "@bitsentry-escalator/features/application";
 
 workConformance(
   "standalone PostgreSQL durable work",
   async () => {
-    const fixture = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const fixture = await migratedFixture();
     // Reserve an observer before any claim so a broken uncommitted claim cannot
     // become visible by accidentally reusing the claiming connection.
     const observer = await fixture.app.connect().catch(async (error) => {
@@ -92,9 +88,5 @@ workConformance(
       },
     };
   },
-  testDatabaseConfigured()
-    ? {}
-    : {
-        skip: "Not runtime-verified: configure both Escalator PostgreSQL test database variables",
-      },
+  postgresTestOptions,
 );

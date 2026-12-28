@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { fixture, at } from "./conformance/rule-retained-fixture.js";
+import { at } from "./conformance/rule-backtest-fixture.js";
+import { fixture } from "./conformance/rule-retained-fixture.js";
 import { label } from "./conformance/rule-backtest-fixture.js";
 import { replayRuleWindows } from "../src/application/rules/replay.js";
 import { summarizeRuleBacktest } from "../src/application/rules/backtest.js";

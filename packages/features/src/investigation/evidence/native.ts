@@ -187,7 +187,7 @@ function nativeEvidence(
   });
 }
 /** The leading items that fit the byte budget as a JSON array; truncated when anything was left out. */
-function withinBudget(
+export function withinBudget(
   candidates: readonly InvestigationEvidence[],
   limit: number,
   maxBytes: number,

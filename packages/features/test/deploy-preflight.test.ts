@@ -1,80 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DeploymentPreflight } from "../src/application/deploy/preflight.js";
-import { DeploymentManagement } from "../src/application/deploy/management.js";
-import { MemoryCoverageRepository } from "./conformance/memory-coverage.js";
-import { seedCoverageFixture } from "./conformance/coverage.js";
+import { responderIdSchema } from "../src/contracts/index.js";
 import {
-  workspaceIdSchema,
-  responderIdSchema,
-  type Actor,
-  type DeploymentToken,
-} from "../src/contracts/index.js";
-import type { CoverageRepository } from "../src/application/deploy/coverage-ports.js";
-const input = {
-  version: 1 as const,
-  source: "ci",
-  externalId: "run-1",
-  environmentId: "prod",
-};
-async function fixture() {
-  let at = Date.parse("2026-10-04T12:00:00.000Z"),
-    sequence = 0,
-    enabled = true;
-  const repository = new MemoryCoverageRepository({ now: () => new Date(at) });
-  const actor: Actor = {
-    workspaceId: workspaceIdSchema.parse("preflight-workspace"),
-    responderId: responderIdSchema.parse("operator"),
-    role: "administrator",
-  };
-  await seedCoverageFixture(
-    {
-      repository,
-      configuration: repository.configuration,
-      work: repository.work,
-      providerSecret: async () => "fixture-secret",
-      dispose: async () => {},
-    },
-    actor.workspaceId,
-  );
-  const ids = () => `preflight-${++sequence}`;
-  const management = new DeploymentManagement(repository, ids);
-  const service = new DeploymentPreflight(
-    repository,
-    ids,
-    (scope) => enabled && scope === actor.workspaceId,
-  );
-  const issue = (
-    capabilities: DeploymentToken["capabilities"] = ["deployment:write"],
-    mappedDeployerId: DeploymentToken["mappedDeployerId"] = responderIdSchema.parse(
-      "primary",
-    ),
-  ) =>
-    management.issueToken(actor, {
-      targetId: "target",
-      capabilities,
-      mappedDeployerId,
-      ttlSeconds: 3600,
-    });
-  return {
-    repository,
-    actor,
-    ids,
-    management,
-    service,
-    issue,
-    advance: (ms: number) => {
-      at += ms;
-    },
-    disable: () => {
-      enabled = false;
-    },
-    audit: () =>
-      repository.transaction(actor.workspaceId, (tx) =>
-        tx.audit.list({ limit: 100 }),
-      ),
-  };
-}
+  withDisabledResponder,
+  withFailingAudit,
+} from "./fixtures/faulty-repository.js";
+import { fixture, input } from "./fixtures/deploy-coverage.js";
 test("preflight binds trusted identity, excludes the deployer and writes one immutable proof plus audit", async () => {
   const f = await fixture(),
     grant = await f.issue();
@@ -218,24 +150,7 @@ test("override checks persisted authority and scope, not only the session role",
     f.service.override({ ...f.actor, role: "viewer" }, request),
     { code: "forbidden" },
   );
-  const revoked: CoverageRepository = {
-    findTokenContext: (hash) => f.repository.findTokenContext(hash),
-    transaction: (scope, run) =>
-      f.repository.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          responders: {
-            ...tx.responders,
-            get: async (id) => {
-              const row = await tx.responders.get(id);
-              return row?.id === f.actor.responderId
-                ? { ...row, enabled: false }
-                : row;
-            },
-          },
-        }),
-      ),
-  };
+  const revoked = withDisabledResponder(f.repository, f.actor.responderId);
   const service = new DeploymentPreflight(revoked, f.ids, () => true);
   await assert.rejects(service.override(f.actor, request), {
     code: "forbidden",
@@ -273,21 +188,7 @@ test("rollout disable blocks new machine decisions and overrides but preserves a
 test("audit failure rolls back proof insertion and unavailable storage cannot allow a deploy", async () => {
   const f = await fixture(),
     grant = await f.issue();
-  const broken: CoverageRepository = {
-    findTokenContext: (hash) => f.repository.findTokenContext(hash),
-    transaction: (scope, run) =>
-      f.repository.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const broken = withFailingAudit(f.repository);
   const service = new DeploymentPreflight(broken, f.ids, () => true);
   await assert.rejects(
     service.preflight(grant.token, "key", input),
@@ -305,7 +206,7 @@ test("audit failure rolls back proof insertion and unavailable storage cannot al
   );
   const unavailable = new DeploymentPreflight(
     {
-      ...broken,
+      findTokenContext: (hash) => f.repository.findTokenContext(hash),
       transaction: async () => {
         throw new Error("database unavailable");
       },

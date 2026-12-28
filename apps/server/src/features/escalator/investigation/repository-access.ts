@@ -1,9 +1,8 @@
 import { modelKeyBundleSchema } from "@bitsentry-escalator/features/contracts";
 import { SecretAccessError } from "@bitsentry-escalator/features/application";
-import {
-  investigationClaimSchema,
-  type InvestigationClaim,
-  type RepositoryEvidenceAccess,
+import type {
+  InvestigationClaim,
+  RepositoryEvidenceAccess,
 } from "@bitsentry-escalator/features/investigation";
 import type { PostgresInvestigationRepository } from "../../../platform/database/postgres-investigation.repository.js";
 import { EncryptedSecretStore } from "../../../platform/secrets/encrypted-secret.store.js";
@@ -15,10 +14,9 @@ export type StandaloneRepositoryAccess = Pick<
 /** Bind repository access to one durable attempt. No model credential authorization is widened. */
 export function standaloneRepositoryEvidenceAccess(
   repository: StandaloneRepositoryAccess,
-  input: InvestigationClaim,
+  claim: InvestigationClaim,
   keys: SecretKeyRing,
 ): RepositoryEvidenceAccess {
-  const claim = investigationClaimSchema.parse(input);
   return {
     use: async (scope, query, context, operation) => {
       context.signal.throwIfAborted();

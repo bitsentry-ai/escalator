@@ -1,19 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresAuthRepository } from "../../src/platform/auth/auth.repository.js";
 import {
-  postgresFixture,
-  testDatabaseConfigured,
+  migratedFixture,
+  postgresTestOptions,
 } from "../database/postgres-fixture.js";
-const options = {
-  skip: testDatabaseConfigured()
-    ? false
-    : "Not runtime-verified: no configured disposable PostgreSQL",
-};
 const registration = (tokenDigest: string, login: string) => ({
   tokenDigest,
   login,
@@ -22,9 +15,7 @@ const registration = (tokenDigest: string, login: string) => ({
   timeZone: "UTC",
 });
 async function prepare() {
-  const fixture = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
+  const fixture = await migratedFixture();
   const scope = workspaceIdSchema.parse(randomUUID());
   const repository = new PostgresAuthRepository(fixture.app, scope);
   try {
@@ -41,7 +32,7 @@ async function prepare() {
 }
 test(
   "PostgreSQL bootstrap is single-use under concurrent registration",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -90,7 +81,7 @@ test(
 );
 test(
   "PostgreSQL registration rollback preserves invitation and prevents role substitution",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -150,7 +141,7 @@ test(
 );
 test(
   "PostgreSQL authentication rate bucket enforces its limit atomically",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -173,7 +164,7 @@ test(
 
 test(
   "PostgreSQL bootstrap rejects expired and replaced credentials",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {

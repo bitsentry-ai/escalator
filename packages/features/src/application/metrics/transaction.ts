@@ -10,13 +10,10 @@ import {
 import { opaqueIdSchema } from "../../contracts/identity.js";
 import { utcTimestampSchema } from "../../contracts/entities.js";
 import { PersistenceError } from "../ports/persistence.js";
-import {
-  assertOpaquePage,
-  assertScoped,
-  required,
-} from "../ports/tx-helpers.js";
+import { assertScoped, required } from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalTransaction } from "../signals/ports.js";
+import { lockMonitor, lockReplacedMonitor } from "../probes/monitor-records.js";
 import type {
   MetricsRecordStore,
   MetricsTransaction,
@@ -103,18 +100,8 @@ export function metricsTransaction(
         ),
       get: (id) => guard.operation(() => store.get(opaqueIdSchema.parse(id))),
       lock: (id) =>
-        guard.operation(async () => {
-          const value = await store.get(opaqueIdSchema.parse(id), true);
-          if (!value) return undefined;
-          required(await base.sources.get(value.sourceId));
-          locked.set(id, value);
-          return value;
-        }),
-      list: (input) =>
-        guard.operation(() => {
-          assertOpaquePage(input);
-          return store.list(input);
-        }),
+        guard.operation(() => lockMonitor(store, base.sources, locked, id)),
+      list: (input) => guard.page(input, () => store.list(input)),
       put: (input, expected) =>
         guard.operation(async () => {
           const value = metricMonitorSchema.parse(input);
@@ -134,17 +121,13 @@ export function metricsTransaction(
             source.environmentId !== value.environmentId
           )
             throw new MetricPersistenceError("invalid_metric");
-          const current = await store.get(value.id, true);
-          if ((current?.version ?? null) !== expected) return false;
-          if (current)
-            for (const key of [
-              "sourceId",
-              "serviceId",
-              "environmentId",
-              "createdAt",
-            ] as const)
-              if (value[key] !== current[key])
-                throw new MetricPersistenceError("identity_change");
+          const { matches, current } = await lockReplacedMonitor(
+            store,
+            value,
+            expected,
+            () => new MetricPersistenceError("identity_change"),
+          );
+          if (!matches) return false;
           const secret = value.query.connection.authSecretId;
           if (
             secret &&
@@ -156,13 +139,6 @@ export function metricsTransaction(
           const saved = await store.put(value, expected);
           if (saved) locked.set(value.id, value);
           return saved;
-        }),
-      version: (id, version) =>
-        guard.operation(() => {
-          opaqueIdSchema.parse(id);
-          if (!Number.isSafeInteger(version) || version < 1)
-            throw new MetricPersistenceError("invalid_metric");
-          return store.version(id, version);
         }),
       schedule: (id) =>
         guard.operation(() => store.schedule(opaqueIdSchema.parse(id))),
@@ -200,11 +176,7 @@ export function metricsTransaction(
       observation: (id) =>
         guard.operation(() => store.observation(opaqueIdSchema.parse(id))),
       history: (id, input) =>
-        guard.operation(() => {
-          opaqueIdSchema.parse(id);
-          assertOpaquePage(input);
-          return store.history(id, input);
-        }),
+        guard.page(input, () => store.history(opaqueIdSchema.parse(id), input)),
       window: (query) => guard.operation(() => window(query)),
       observe: (input) =>
         guard.operation(async () => {

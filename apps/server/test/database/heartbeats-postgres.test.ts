@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   heartbeatConformance,
   seedHeartbeatFixture,
@@ -8,32 +7,24 @@ import {
 } from "@escalator-test/heartbeats";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { HeartbeatIntake } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresHeartbeatRepository } from "../../src/platform/database/repositories.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 heartbeatConformance(
   "standalone PostgreSQL heartbeats",
   async () => {
-    const f = await create();
+    const f = await migratedFixture();
     return {
       repository: new PostgresHeartbeatRepository(f.app),
       dispose: () => f.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 test(
   "heartbeat rows enforce workspace isolation and ping receipts reject updates",
-  options,
+  postgresTestOptions,
   async () => {
-    const f = await create();
+    const f = await migratedFixture();
     try {
       const repository = new PostgresHeartbeatRepository(f.app);
       const scope = workspaceIdSchema.parse("heartbeat_rls");

@@ -6,7 +6,7 @@ import {
   investigationScopeSchema,
 } from "@bitsentry-escalator/features/contracts";
 import { repositoryComparisonSchema } from "@bitsentry-escalator/features/investigation";
-import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
+import { testKeyRing } from "../support/key-ring.js";
 import {
   standaloneRepositoryEvidenceAccess,
   type StandaloneRepositoryAccess,
@@ -23,11 +23,7 @@ function fixture(privateRepository = false) {
     },
   });
   const claim = { ...original, sources: [query] };
-  const keys = SecretKeyRing.parse({
-    version: 1,
-    activeKeyId: "test",
-    keys: { test: Buffer.alloc(32, 7).toString("base64") },
-  });
+  const keys = testKeyRing();
   const comparison = repositoryComparisonSchema.parse({
     scope: claim.scope,
     sourceId: query.sourceId,
@@ -186,12 +182,14 @@ for (const defect of [
     else if (defect === "wrong_id")
       record.claim.approvedSecretIds = ["model_key"];
     else if (defect === "disabled") record.disabled = true;
+    let called = false;
     await assert.rejects(
-      f.access.use(f.claim.scope, f.query, f.context, async () =>
-        assert.fail(),
-      ),
+      f.access.use(f.claim.scope, f.query, f.context, async () => {
+        called = true;
+      }),
       /Secret is unavailable/,
     );
+    assert.equal(called, false);
   });
 }
 test("malformed credential bundles fail without exposing plaintext", async () => {
@@ -201,18 +199,23 @@ test("malformed credential bundles fail without exposing plaintext", async () =>
     record,
     Buffer.from('{"token":"private value with spaces"}'),
   );
+  let called = false;
   await assert.rejects(
-    f.access.use(f.claim.scope, f.query, f.context, async () => assert.fail()),
+    f.access.use(f.claim.scope, f.query, f.context, async () => {
+      called = true;
+    }),
     (error) =>
       error instanceof Error &&
       error.message === "Secret is unavailable for this operation",
   );
+  assert.equal(called, false);
 });
 test("cancellation before authorization never calls the provider", async () => {
   const f = fixture();
   f.controller.abort();
   await assert.rejects(
     f.access.use(f.claim.scope, f.query, f.context, async () => assert.fail()),
+    { name: "AbortError" },
   );
 });
 test("cancellation during provider I/O prevents result release", async () => {
@@ -222,5 +225,6 @@ test("cancellation during provider I/O prevents result release", async () => {
       f.controller.abort();
       return "discard";
     }),
+    { name: "AbortError" },
   );
 });

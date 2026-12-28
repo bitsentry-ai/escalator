@@ -139,6 +139,14 @@ export async function lockAdvisory(
   ]);
 }
 
+/** Database time with the microseconds that a JavaScript `Date` would drop. */
+export async function clockMicros(db: PoolClient): Promise<string> {
+  const result = await db.query<{ now: string }>(
+    `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`,
+  );
+  return result.rows[0].now;
+}
+
 export async function clockIso(db: PoolClient): Promise<string> {
   const result = await db.query<{ now: Date }>(
     "SELECT clock_timestamp() AS now",

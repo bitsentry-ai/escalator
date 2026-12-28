@@ -73,7 +73,7 @@ export const metricSampleSchema = z
         value.errors >= 0 &&
         value.errors <= value.requests),
   );
-const provenance = z.strictObject({
+export const metricsProvenanceSchema = z.strictObject({
   provider: z.enum(["prometheus", "grafana-prometheus"]),
   datasourceUid: z.string().max(40).nullable(),
   requestsQueryHash: hash,
@@ -104,7 +104,7 @@ export const metricObservationInputSchema = z
       "stale_window",
     ]),
     sample: metricSampleSchema.nullable(),
-    provenance: provenance.nullable(),
+    provenance: metricsProvenanceSchema.nullable(),
   })
   .refine((value) =>
     value.reason === "sampled"

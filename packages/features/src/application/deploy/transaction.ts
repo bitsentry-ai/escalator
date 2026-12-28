@@ -28,6 +28,7 @@ import {
   finishDeployment,
   timeoutDeployment,
 } from "../../domain/deploy/lifecycle.js";
+import { sameJson } from "../json.js";
 
 export class DeploymentPersistenceError extends Error {
   constructor(
@@ -41,8 +42,6 @@ export class DeploymentPersistenceError extends Error {
     super(code);
   }
 }
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
 /** One shared validation layer around scoped host storage and one physical transaction. */
 export function deploymentTransaction(
   base: FoundationTransaction,
@@ -251,7 +250,7 @@ export function deploymentTransaction(
           const owner = await target(input.targetId);
           const value = entry(input, owner);
           const currentPolicy = await policy(owner, true);
-          if (!same(value.policy, currentPolicy))
+          if (!sameJson(value.policy, currentPolicy))
             throw new DeploymentPersistenceError("identity_change");
           const deployment = value.deployment;
           const grant = await token(owner, deployment.tokenId);
@@ -284,7 +283,7 @@ export function deploymentTransaction(
           );
           if (
             expected.state !== "changed" ||
-            !same(expected.deployment, deployment)
+            !sameJson(expected.deployment, deployment)
           )
             throw new DeploymentPersistenceError("invalid_transition");
           await store.insertDeployment(value);
@@ -322,7 +321,10 @@ export function deploymentTransaction(
                   value.updatedAt,
                 )
               : timeoutDeployment(previous, value.updatedAt);
-          if (decision.state !== "changed" || !same(decision.deployment, value))
+          if (
+            decision.state !== "changed" ||
+            !sameJson(decision.deployment, value)
+          )
             throw new DeploymentPersistenceError("invalid_transition");
           return store.replaceDeployment(owner.id, value, expectedRevision);
         }),

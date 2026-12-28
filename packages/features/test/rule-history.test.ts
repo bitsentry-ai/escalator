@@ -9,8 +9,7 @@ import { ruleWindowFromHistory } from "../src/application/rules/history-window.j
 import { readRuleHistoryWindow } from "../src/application/rules/history-reader.js";
 import { evaluateRuleWindow } from "../src/domain/rules/evaluate.js";
 import { selectPeriodicCoverage } from "../src/application/retention/coverage.js";
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-07T00:00:00Z") + minute * 60000).toISOString();
+import { at } from "./conformance/rule-backtest-fixture.js";
 const scope = { workspaceId: "org", serviceId: "api", environmentId: "prod" };
 const hash = "a".repeat(64);
 const rule = () =>

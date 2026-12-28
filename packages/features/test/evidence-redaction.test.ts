@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  redactEvidence,
-  redactEvidenceText,
-} from "../src/investigation/evidence/redaction.js";
+import { redactEvidence } from "../src/investigation/evidence/redaction.js";
+const redactedText = (...input: Parameters<typeof redactEvidence>) =>
+  redactEvidence(...input).text;
 test("structured evidence masks credential fields without destroying safe facts", () => {
   const input = {
     status: 503,
@@ -15,7 +14,7 @@ test("structured evidence masks credential fields without destroying safe facts"
     },
     nested: [{ client_secret: "hidden", latency: 50 }],
   };
-  const output = JSON.parse(redactEvidenceText(JSON.stringify(input)));
+  const output = JSON.parse(redactedText(JSON.stringify(input)));
   assert.equal(output.status, 503);
   assert.equal(output.request.authorization, "[REDACTED]");
   assert.equal(output.request.headers.cookie, "[REDACTED]");
@@ -32,28 +31,28 @@ test("known values include literal, encoded and JSON escaped representations", (
     JSON.stringify(secret).slice(1, -1),
   ].join("\n");
   assert.equal(
-    redactEvidenceText(source, [secret]),
+    redactedText(source, [secret]),
     "[REDACTED]\n[REDACTED]\n[REDACTED]",
   );
 });
 test("matching never reprocesses replacement markers and treats regex syntax literally", () => {
   assert.equal(
-    redactEvidenceText("R E a.*b", ["R", "E", "a.*b"]),
+    redactedText("R E a.*b", ["R", "E", "a.*b"]),
     "[REDACTED] [REDACTED] [REDACTED]",
   );
-  assert.equal(redactEvidenceText("abcdef", ["abc", "abcdef"]), "[REDACTED]");
+  assert.equal(redactedText("abcdef", ["abc", "abcdef"]), "[REDACTED]");
 });
 test("unstructured credential assignments and authorization values are removed", () => {
   const source =
     "safe error\npassword = do-not-expose\nauthorization:\nBearer another-secret\nrequest failed with Basic dXNlcjpwYXNz\nrecovered";
-  const value = redactEvidenceText(source);
+  const value = redactedText(source);
   assert.ok(value.includes("safe error"));
   assert.ok(value.includes("recovered"));
   for (const secret of ["do-not-expose", "another-secret", "dXNlcjpwYXNz"])
     assert.equal(value.includes(secret), false);
 });
 test("private keys and credential-bearing URLs are excluded", () => {
-  const value = redactEvidenceText(
+  const value = redactedText(
     "before\n-----BEGIN RSA PRIVATE KEY-----\nvery-secret\n-----END RSA PRIVATE KEY-----\nafter https://user:pass@example.com/p https://example.com/p?opaque=value https://example.com/p#value https://example.com/health",
   );
   for (const secret of ["very-secret", "user:pass", "opaque=value", "#value"])
@@ -62,33 +61,30 @@ test("private keys and credential-bearing URLs are excluded", () => {
   assert.ok(value.includes("before"));
   assert.ok(value.includes("after"));
   assert.equal(
-    redactEvidenceText("-----BEGIN PRIVATE KEY-----\nunfinished"),
+    redactedText("-----BEGIN PRIVATE KEY-----\nunfinished"),
     "[REDACTED]",
   );
 });
 test("output size, nesting, node count and known-secret configuration stay bounded", () => {
-  assert.throws(() => redactEvidenceText("x".repeat(262145)), TypeError);
-  assert.throws(() => redactEvidenceText("ok", [""]), TypeError);
+  assert.throws(() => redactedText("x".repeat(262145)), TypeError);
+  assert.throws(() => redactedText("ok", [""]), TypeError);
+  assert.throws(() => redactedText("ok", Array(129).fill("x")), TypeError);
   assert.throws(
-    () => redactEvidenceText("ok", Array(129).fill("x")),
-    TypeError,
-  );
-  assert.throws(
-    () => redactEvidenceText("ok", Array(5).fill("x".repeat(8192))),
+    () => redactedText("ok", Array(5).fill("x".repeat(8192))),
     TypeError,
   );
   let object: unknown = "deep";
   for (let i = 0; i < 20; i++) object = { value: object };
-  assert.ok(redactEvidenceText(JSON.stringify(object)).includes("[OMITTED]"));
+  assert.ok(redactedText(JSON.stringify(object)).includes("[OMITTED]"));
   const values = JSON.parse(
-    redactEvidenceText(JSON.stringify(Array(200).fill("safe"))),
+    redactedText(JSON.stringify(Array(200).fill("safe"))),
   );
   assert.equal(values.length, 100);
 });
 
 test("known-value replacement cannot hide an assignment label before it is masked", () => {
   assert.equal(
-    redactEvidenceText("password = actual-credential", ["password"]),
+    redactedText("password = actual-credential", ["password"]),
     "[REDACTED]",
   );
 });
@@ -96,7 +92,7 @@ test("known-value replacement cannot hide an assignment label before it is maske
 test("known URL-encoded values are masked regardless of escape hex case", () => {
   const secret = "ABC+Key/Value";
   assert.equal(
-    redactEvidenceText(encodeURIComponent(secret).toLowerCase(), [secret]),
+    redactedText(encodeURIComponent(secret).toLowerCase(), [secret]),
     "[REDACTED]",
   );
 });

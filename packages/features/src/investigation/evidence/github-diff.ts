@@ -11,6 +11,7 @@ import {
 } from "../../contracts/index.js";
 import type { EvidenceReader } from "../ports/index.js";
 import { pagingWorkId } from "../../application/paging/work-ids.js";
+import { withinBudget } from "./native.js";
 import { redactEvidence } from "./redaction.js";
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const segment = z
@@ -216,22 +217,12 @@ export function normalizeGithubDiff(
         patchIncomplete(file),
       );
     }
-    const items: InvestigationEvidence[] = [];
-    let bytes = 2;
-    let truncated =
-      capped || incompletePatches > 0 || value.files.length >= query.limit;
-    for (const candidate of candidates) {
-      const size =
-        Buffer.byteLength(JSON.stringify(candidate), "utf8") +
-        (items.length ? 1 : 0);
-      if (bytes + size > maxBytes) {
-        truncated = true;
-        break;
-      }
-      items.push(candidate);
-      bytes += size;
-      truncated ||= candidate.truncated;
-    }
+    const { items, truncated } = withinBudget(
+      candidates,
+      query.limit,
+      maxBytes,
+      capped || incompletePatches > 0 || value.files.length >= query.limit,
+    );
     return items.length
       ? { status: "available", items, truncated }
       : unavailable("budget_exhausted");

@@ -10,10 +10,8 @@ import {
   workspaceIdSchema,
   type WorkspaceId,
 } from "../../contracts/identity.js";
-import {
-  evaluateProbeResponse,
-  validateSyntheticProbe,
-} from "../../domain/probes/assertions.js";
+import { validateSyntheticProbe } from "../../contracts/probe-validation.js";
+import { evaluateProbeResponse } from "../../domain/probes/assertions.js";
 import type { SecretStore } from "../ports/secrets.js";
 import { ProbeTransportError, type ProbeTransport } from "./transport.js";
 export type ProbeObservation = Pick<

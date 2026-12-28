@@ -1,17 +1,11 @@
-import type { ProbeDestinationPolicy } from "../../adapters/probes/policy.js";
-import type { MetricLimits } from "./capacity.js";
 import {
-  parseMonitorDeployment,
+  MonitorDeployment,
   parseMonitorDeploymentJson,
 } from "../probes/monitor-limits.js";
 
-export class MetricDeployment {
-  readonly policy: ProbeDestinationPolicy;
-  readonly limits: Readonly<MetricLimits>;
+export class MetricDeployment extends MonitorDeployment {
   constructor(input?: unknown) {
-    const parsed = parseMonitorDeployment("metric", input);
-    this.policy = parsed.policy;
-    this.limits = parsed.limits;
+    super("metric", input);
   }
   static fromJSON(value: string | undefined): MetricDeployment {
     return new MetricDeployment(parseMonitorDeploymentJson("metric", value));

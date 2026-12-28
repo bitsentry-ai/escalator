@@ -1,5 +1,5 @@
 import { RuleDefinition } from "./RuleDefinition.js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   incidentLabelsQuerySchema,
   ruleResultsListSchema,
@@ -13,6 +13,7 @@ import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
 import type { RulesProps } from "./types.js";
 import { useSubmitState } from "../shared/editor-helpers.js";
+import { useAsyncResource } from "../shared/useAsyncResource.js";
 export function RuleProposals({
   client,
   scope,
@@ -93,38 +94,24 @@ function ProposalRequest({
   onCreated,
 }: RulesProps & { capture: RuleReplayResult; onCreated: () => void }) {
   const [label, setLabel] = useState(""),
-    [profile, setProfile] = useState<{ id: string; name: string } | null>(null),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(false),
-    [reload, setReload] = useState(0);
+    settings = useAsyncResource(
+      () =>
+        client.modelSettings(
+          modelProfileSchema.shape.scope
+            .omit({ workspaceId: true })
+            .parse(scope),
+        ),
+      [client, scope.serviceId, scope.environmentId],
+    ),
+    { loading, error } = settings,
+    profile = settings.data?.enabled
+      ? {
+          id: settings.data.profile.id,
+          name: settings.data.profile.destination.model,
+        }
+      : null;
   const action = useSubmitState("rules.actionError"),
     selector = capture.version.definition.selector;
-  useEffect(() => {
-    let current = true;
-    setProfile(null);
-    setLoading(true);
-    setError(false);
-    void client
-      .modelSettings(
-        modelProfileSchema.shape.scope.omit({ workspaceId: true }).parse(scope),
-      )
-      .then((value) => {
-        if (current && value?.enabled)
-          setProfile({
-            id: value.profile.id,
-            name: value.profile.destination.model,
-          });
-      })
-      .catch(() => {
-        if (current) setError(true);
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, scope.serviceId, scope.environmentId, reload]);
   const labels = useCallback(
     async (page: IncidentPageInput) => {
       const result = await client.labels(
@@ -164,7 +151,7 @@ function ProposalRequest({
       {error && (
         <>
           <p role="alert">{t("rules.loadError")}</p>
-          <button type="button" onClick={() => setReload((n) => n + 1)}>
+          <button type="button" onClick={settings.refresh}>
             {t("sources.refresh")}
           </button>
         </>

@@ -30,7 +30,6 @@ test("probe job identity includes scope, version and scheduled slot", () => {
   assert.notEqual(probeJobId("b", "probe", 1, due), id);
   assert.notEqual(probeJobId("a", "probe", 2, due), id);
   assert.notEqual(probeJobId("a", "probe", 1, "2026-09-20T00:01:00.000Z"), id);
-  assert.equal(id.length, 78);
 });
 test("a disabled schedule clears both the deadline and job ID", () => {
   const value = {

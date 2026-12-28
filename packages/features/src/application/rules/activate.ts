@@ -1,10 +1,7 @@
 import { RuleRequestError } from "./request-error.js";
+import { authorizeRuleActor } from "./authorize-actor.js";
 import { z } from "zod";
-import {
-  hasCapability,
-  opaqueIdSchema,
-  type Actor,
-} from "../../contracts/identity.js";
+import { opaqueIdSchema, type Actor } from "../../contracts/identity.js";
 import {
   ruleCatalogEntrySchema,
   ruleReviewReceiptSchema,
@@ -44,18 +41,6 @@ const retirementInput = z.strictObject({
   ruleId: opaqueIdSchema,
   expectedRevision: revision,
 });
-async function authorize(tx: RuleCatalogTransaction, actor: Actor) {
-  const person = await tx.responders.get(actor.responderId);
-  if (
-    actor.workspaceId !== tx.workspaceId ||
-    !person?.enabled ||
-    person.id !== actor.responderId ||
-    person.workspaceId !== tx.workspaceId ||
-    person.role !== actor.role ||
-    !hasCapability(person.role, "rule:approve")
-  )
-    throw new RuleRequestError("FORBIDDEN", "Rule approval forbidden");
-}
 async function locked(tx: RuleCatalogTransaction, id: string) {
   const raw = await tx.catalog.lock(id);
   if (!raw) throw new PersistenceError("not_found");
@@ -142,7 +127,12 @@ export class ReviewRuleActivation {
   review(actor: Actor, raw: unknown) {
     const input = reviewInput.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:approve",
+        "Rule approval forbidden",
+      );
       const entry = await locked(tx, input.ruleId);
       if (entry.revision !== input.expectedRevision)
         throw new RuleRequestError("CONFLICT", "Rule changed concurrently");
@@ -185,7 +175,12 @@ export class ReviewRuleActivation {
   activate(actor: Actor, raw: unknown) {
     const input = activationInput.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:approve",
+        "Rule approval forbidden",
+      );
       const entry = await locked(tx, input.ruleId),
         rawReceipt = await tx.catalog.review(input.receiptId);
       if (!rawReceipt) throw new PersistenceError("not_found");
@@ -269,7 +264,12 @@ export class ReviewRuleActivation {
   retire(actor: Actor, raw: unknown) {
     const input = retirementInput.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:approve",
+        "Rule approval forbidden",
+      );
       const entry = await locked(tx, input.ruleId);
       if (entry.revision !== input.expectedRevision)
         throw new RuleRequestError("CONFLICT", "Rule changed concurrently");

@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -20,6 +19,8 @@ import {
   type ConfigurationRepository,
 } from "@bitsentry-escalator/features/application";
 import { seedPagingFixture } from "./paging.js";
+import { conformanceTest } from "./register.js";
+import { withFailingAudit } from "../fixtures/faulty-repository.js";
 export function incidentConformance(
   name: string,
   create: () => Promise<{
@@ -28,12 +29,9 @@ export function incidentConformance(
   }>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (repo: ConfigurationRepository, actor: Actor) => Promise<void>,
@@ -107,20 +105,7 @@ export function incidentConformance(
     async (repo, actor) => {
       const app = new IncidentUseCases(repo, randomUUID);
       const created = await app.create(actor, input("resolve-rollback"));
-      const failing: ConfigurationRepository = {
-        transaction: (scope, run) =>
-          repo.transaction(scope, (tx) =>
-            run({
-              ...tx,
-              audit: {
-                ...tx.audit,
-                append: async () => {
-                  throw new Error("audit unavailable");
-                },
-              },
-            }),
-          ),
-      };
+      const failing = withFailingAudit(repo);
       await assert.rejects(
         new IncidentUseCases(failing, randomUUID).resolve(actor, {
           id: created.incidentId,
@@ -224,20 +209,7 @@ export function incidentConformance(
   scenario(
     "failed manual audit rolls back incident, page and all deadlines",
     async (repo, actor) => {
-      const failing: ConfigurationRepository = {
-        transaction: (scope, run) =>
-          repo.transaction(scope, (tx) =>
-            run({
-              ...tx,
-              audit: {
-                ...tx.audit,
-                append: async () => {
-                  throw new Error("audit unavailable");
-                },
-              },
-            }),
-          ),
-      };
+      const failing = withFailingAudit(repo);
       await assert.rejects(
         new IncidentUseCases(failing, randomUUID).create(
           actor,

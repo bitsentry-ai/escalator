@@ -10,24 +10,22 @@ import {
   BoundedModelHttp,
 } from "@bitsentry-escalator/features/investigation";
 import { PostgresInvestigationRepository } from "../../../platform/database/postgres-investigation.repository.js";
+import { PollingRuntime } from "../polling-runtime.js";
 import type { SecretKeyRing } from "../../../platform/secrets/keyring.js";
 import { standaloneInvestigationConfiguration } from "./configuration.js";
 import { standaloneInvestigationExecution } from "./execution.js";
 import type { StandaloneInvestigationDeployment } from "./deployment.js";
 /** Own pool and timer; no registration in the paging consumer or Bull. */
-export class StandaloneInvestigationRuntime {
-  private readonly pool: Pool | undefined;
-  private readonly consumer: InvestigationConsumer | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private stopped = false;
+export class StandaloneInvestigationRuntime extends PollingRuntime {
   constructor(
     connectionString: string,
     workspaceId: WorkspaceId,
     keys: SecretKeyRing,
-    private readonly deployment: StandaloneInvestigationDeployment,
-    private readonly onError: () => void,
+    deployment: StandaloneInvestigationDeployment,
+    onError: () => void,
     repositoryConnections = new RepositoryConnections(),
   ) {
+    super(deployment.pollEveryMs, onError);
     workspaceIdSchema.parse(workspaceId);
     if (!deployment.enabled) return;
     if (!connectionString)
@@ -75,36 +73,5 @@ export class StandaloneInvestigationRuntime {
         if (state !== "published" && state !== "cancelled") this.failed();
       },
     );
-  }
-  private failed() {
-    try {
-      this.onError();
-    } catch {
-      /* Diagnostics cannot stop durable work. */
-    }
-  }
-  onApplicationBootstrap() {
-    if (this.consumer && !this.stopped && !this.timer)
-      this.timer = setTimeout(() => void this.poll(), 0);
-  }
-  private async poll() {
-    if (this.stopped || !this.consumer) return;
-    try {
-      await this.consumer.tick();
-    } catch {
-      this.failed();
-    } finally {
-      if (!this.stopped)
-        this.timer = setTimeout(
-          () => void this.poll(),
-          this.deployment.pollEveryMs,
-        );
-    }
-  }
-  async onApplicationShutdown() {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    await this.consumer?.stop();
-    await this.pool?.end();
   }
 }

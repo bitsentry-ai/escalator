@@ -14,10 +14,10 @@ import {
   SignalRecovery,
   alertIdentity,
   resolvePageInTransaction,
-  type DetectionRepository,
 } from "../src/application/index.js";
 import { MemoryDetectionRepository } from "./conformance/memory-detection.js";
 import { seedDetectionFixture } from "./conformance/detection.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 async function fixture(bind = true) {
   let now = Date.parse("2026-09-20T00:00:00.000Z");
   const scope = workspaceIdSchema.parse("detection-jobs");
@@ -173,20 +173,7 @@ test("processing crash before settlement replays the receipt without another pag
 test("a failed audit rolls back the incident, alert, receipt and escalation jobs", async () => {
   const f = await fixture();
   const lease = await f.event("failure", "active");
-  const broken: DetectionRepository = {
-    transaction: (scope, run) =>
-      f.repo.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const broken = withFailingAudit(f.repo);
   await assert.rejects(
     new SignalProcessing(broken).process(lease),
     /audit unavailable/,

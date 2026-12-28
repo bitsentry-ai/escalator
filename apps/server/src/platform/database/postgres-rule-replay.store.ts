@@ -6,18 +6,13 @@ import {
   encodeRuleReplayData,
   type RuleReplayStore,
 } from "@bitsentry-escalator/features/application";
+import { clockMicros } from "./pg-jsonb.js";
 export function postgresRuleReplayStore(
   db: PoolClient,
   scope: WorkspaceId,
 ): RuleReplayStore {
   return {
-    async currentTime() {
-      const result = await db.query<{ now: string }>(
-        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`,
-      );
-      if (!result.rows[0]) throw new Error("Database time unavailable");
-      return result.rows[0].now;
-    },
+    currentTime: () => clockMicros(db),
     async lock(id) {
       const result = await db.query<{ data: unknown }>(
         "SELECT data FROM escalator_rule_replay_run WHERE workspace_id=$1 AND id=$2 FOR UPDATE",

@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -11,7 +10,7 @@ import {
   finishDeployment,
   WatchCadenceCoordinator,
   WatchProbeCadenceJobs,
-  defaultProbeLimits,
+  ProbeDeployment,
   type CoverageRepository,
   type CoverageTransaction,
   type WatchRuntimeTransaction,
@@ -21,6 +20,8 @@ import {
   type DurableWorkStore,
 } from "@bitsentry-escalator/features/application";
 import { seedDeploymentFixture, fixtureDeployment } from "./deployments.js";
+import { conformanceTest } from "./register.js";
+import { probeFixtureConfig } from "./probes.js";
 type Transaction = CoverageTransaction &
   WatchRuntimeTransaction &
   WatchCadenceTransaction &
@@ -42,12 +43,9 @@ export function watchRuntimeConformance(
   create: () => Promise<Fixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (f: Fixture, scope: WorkspaceId) => Promise<void>,
@@ -103,16 +101,7 @@ export function watchRuntimeConformance(
           recoveryThreshold: 1,
           createdAt: tx.now,
           updatedAt: tx.now,
-          config: {
-            url: "https://example.test/health",
-            method: "GET",
-            body: null,
-            authSecretId: null,
-            timeoutMs: 1000,
-            maxResponseBytes: 1000,
-            assertions: { status: [200], contains: null, json: [] },
-            syntheticWrite: null,
-          },
+          config: probeFixtureConfig,
         }),
         null,
       );
@@ -204,7 +193,7 @@ export function watchRuntimeConformance(
         await f.work.settle(
           child,
           await new WatchProbeCadenceJobs(f.repository, {
-            ...defaultProbeLimits,
+            ...new ProbeDeployment().limits,
           }).tighten(child),
         ),
       );

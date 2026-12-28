@@ -13,6 +13,7 @@ import {
   type DeploymentPreflight,
 } from "./preflight.js";
 import { DeploymentPreflightError } from "../../domain/deploy/coverage-decision.js";
+import { isJsonContentType } from "../json.js";
 export const DEPLOYMENT_MAX_BYTES = 8192;
 export interface DeploymentHttpRequest {
   authorization?: string;
@@ -57,11 +58,7 @@ function parseDeploymentRequest(
 ): ParsedRequest {
   if (request.body.byteLength > DEPLOYMENT_MAX_BYTES)
     return { rejected: { status: 413, body: { error: "body_too_large" } } };
-  if (
-    !/^application\/json(?:\s*;\s*charset\s*=\s*utf-8)?\s*$/i.test(
-      request.contentType ?? "",
-    )
-  )
+  if (!isJsonContentType(request.contentType))
     return {
       rejected: { status: 415, body: { error: "unsupported_content_type" } },
     };

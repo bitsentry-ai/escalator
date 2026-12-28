@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import type { ProbePageInput } from "../probes-client.js";
 import { useIncidentCollection as useCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
@@ -35,11 +35,7 @@ export function TokenGrantPanel({
   revokeGrant: (id: string) => Promise<unknown>;
   t: (key: string) => string;
 }) {
-  const fetch = useCallback(
-    (page: ProbePageInput) => listGrants(page),
-    [listGrants],
-  );
-  const grants = useCollection(fetch);
+  const grants = useCollection(listGrants);
   const [issued, setIssued] = useState<IssuedGrantValue>();
   const [days, setDays] = useState("30");
   const { pending, error, run } = useSubmitState("sources.error");

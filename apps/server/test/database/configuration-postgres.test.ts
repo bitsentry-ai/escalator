@@ -1,7 +1,6 @@
 import { incidentConformance } from "@escalator-test/incidents";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { configurationConformance } from "@escalator-test/configuration";
 import { seedPagingFixture } from "@escalator-test/paging";
 import {
@@ -14,35 +13,27 @@ import {
   availabilitySchema,
 } from "@bitsentry-escalator/features/contracts";
 import { previewSchedule } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresSecretWriter } from "../../src/platform/secrets/postgres-secret.writer.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 configurationConformance(
   "standalone PostgreSQL configuration",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresConfigurationRepository(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 
 test(
   "configuration RLS scopes every populated table and contacts accept only provider secrets",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const scope = workspaceIdSchema.parse("configuration_rls");
       const repo = new PostgresConfigurationRepository(fixture.app);
@@ -193,11 +184,11 @@ test(
 incidentConformance(
   "standalone PostgreSQL incidents",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresConfigurationRepository(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );

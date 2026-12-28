@@ -1,4 +1,4 @@
-import { RuleRequestError } from "./request-error.js";
+import { authorizeRuleActor } from "./authorize-actor.js";
 import {
   ruleReportDetailInputSchema,
   ruleReportDetailSchema,
@@ -11,30 +11,20 @@ import {
   ruleReplayResultSchema,
   ruleProposalViewSchema,
 } from "../../contracts/rule-results.js";
-import { hasCapability, type Actor } from "../../contracts/identity.js";
+import type { Actor } from "../../contracts/identity.js";
 import { PersistenceError } from "../ports/persistence.js";
-import type {
-  RuleResultsRepository,
-  RuleResultsTransaction,
-} from "./results-ports.js";
-async function authorize(tx: RuleResultsTransaction, actor: Actor) {
-  const r = await tx.responders.get(actor.responderId);
-  if (
-    tx.workspaceId !== actor.workspaceId ||
-    !r?.enabled ||
-    r.id !== actor.responderId ||
-    r.workspaceId !== tx.workspaceId ||
-    r.role !== actor.role ||
-    !hasCapability(r.role, "rule:read")
-  )
-    throw new RuleRequestError("FORBIDDEN", "Rule results read forbidden");
-}
+import type { RuleResultsRepository } from "./results-ports.js";
 export class RuleResultsQueries {
   constructor(private readonly repository: RuleResultsRepository) {}
   detail(actor: Actor, raw: unknown) {
     const input = ruleReportDetailInputSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:read",
+        "Rule results read forbidden",
+      );
       const found = await tx.ruleResults.replay(input.runId);
       if (!found) return undefined;
       const replay = ruleReplayResultSchema.parse(found);
@@ -68,7 +58,12 @@ export class RuleResultsQueries {
   replays(actor: Actor, raw: unknown) {
     const input = ruleResultsListSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:read",
+        "Rule results read forbidden",
+      );
       const rows = z
         .array(ruleReplayResultSchema)
         .max(input.limit + 1)
@@ -93,7 +88,12 @@ export class RuleResultsQueries {
   replay(actor: Actor, raw: unknown) {
     const input = ruleResultIdSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:read",
+        "Rule results read forbidden",
+      );
       const found = await tx.ruleResults.replay(input.id);
       if (!found) return undefined;
       const row = ruleReplayResultSchema.parse(found);
@@ -105,7 +105,12 @@ export class RuleResultsQueries {
   proposals(actor: Actor, raw: unknown) {
     const input = ruleProposalsListSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:read",
+        "Rule results read forbidden",
+      );
       const rows = z
         .array(ruleProposalViewSchema)
         .max(input.limit + 1)
@@ -131,7 +136,12 @@ export class RuleResultsQueries {
   proposal(actor: Actor, raw: unknown) {
     const input = ruleResultIdSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:read",
+        "Rule results read forbidden",
+      );
       const found = await tx.ruleResults.proposal(input.id);
       if (!found) return undefined;
       const row = ruleProposalViewSchema.parse(found);

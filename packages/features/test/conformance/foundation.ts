@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +15,7 @@ import type {
   FoundationRepository,
   FoundationTransaction,
 } from "@bitsentry-escalator/features/application";
+import { conformanceTest } from "./register.js";
 
 export interface FoundationFixture {
   repository: FoundationRepository;
@@ -51,13 +51,9 @@ export function foundationConformance(
   create: FoundationFactory,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ): void {
-  const register =
-    options.register ??
-    ((title: string, run: () => Promise<void>) =>
-      test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (

@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { escalationPolicySchema } from "./escalation.js";
+import {
+  escalationPolicySchema,
+  requireUniqueRecipients,
+} from "./escalation.js";
 import { opaqueIdSchema, responderIdSchema } from "./identity.js";
 
 /** Generated timeout routing is distinct from an operator's configured schedule ladder. */
@@ -30,19 +33,7 @@ export const deploymentPagePolicySchema = z
     ]),
     terminal: escalationPolicySchema.shape.terminal,
   })
-  .superRefine((value, ctx) => {
-    for (const [name, ids] of [
-      ["fallbackResponderIds", value.fallbackResponderIds],
-      ["terminal.notifyResponderIds", value.terminal.notifyResponderIds],
-    ] as const) {
-      if (new Set(ids).size !== ids.length)
-        ctx.addIssue({
-          code: "custom",
-          message: "Recipients must be unique",
-          path: name.split("."),
-        });
-    }
-  });
+  .superRefine(requireUniqueRecipients);
 /** Accepted deployment watches retain the service's schedule ladder and its provenance. */
 export const deploymentWatchPagePolicySchema =
   escalationPolicySchema.safeExtend({

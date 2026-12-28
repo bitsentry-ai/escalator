@@ -1,4 +1,4 @@
-import { RuleRequestError } from "./request-error.js";
+import { authorizeRuleActor } from "./authorize-actor.js";
 import { z } from "zod";
 import {
   ruleCatalogListSchema,
@@ -11,32 +11,17 @@ import {
   ruleCatalogEntrySchema,
   ruleActivationHistorySchema,
 } from "../../contracts/rule-catalog.js";
-import { hasCapability, type Actor } from "../../contracts/identity.js";
+import type { Actor } from "../../contracts/identity.js";
 import { PersistenceError } from "../ports/persistence.js";
-import type {
-  RuleCatalogReadRepository,
-  RuleCatalogReadTransaction,
-} from "./catalog-read-ports.js";
+import type { RuleCatalogReadRepository } from "./catalog-read-ports.js";
 import { exportRule } from "./export.js";
-async function authorize(tx: RuleCatalogReadTransaction, actor: Actor) {
-  const current = await tx.responders.get(actor.responderId);
-  if (
-    actor.workspaceId !== tx.workspaceId ||
-    !current?.enabled ||
-    current.id !== actor.responderId ||
-    current.workspaceId !== tx.workspaceId ||
-    current.role !== actor.role ||
-    !hasCapability(current.role, "rule:read")
-  )
-    throw new RuleRequestError("FORBIDDEN", "Rule read forbidden");
-}
 /** GET paths do not acquire live source locks or create policy history. */
 export class RuleCatalogQueries {
   constructor(private readonly repository: RuleCatalogReadRepository) {}
   list(actor: Actor, raw: unknown) {
     const input = ruleCatalogListSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(tx, actor, "rule:read", "Rule read forbidden");
       const rows = z
         .array(ruleCatalogEntrySchema)
         .max(input.limit + 1)
@@ -60,7 +45,7 @@ export class RuleCatalogQueries {
   get(actor: Actor, raw: unknown): Promise<RuleCatalogView | undefined> {
     const input = ruleCatalogIdSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(tx, actor, "rule:read", "Rule read forbidden");
       const found = await tx.catalogRead.get(input.id);
       if (!found) return undefined;
       const row = ruleCatalogViewSchema.parse(found);
@@ -72,7 +57,7 @@ export class RuleCatalogQueries {
   history(actor: Actor, raw: unknown) {
     const input = ruleCatalogHistoryQuerySchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(tx, actor, "rule:read", "Rule read forbidden");
       const rows = z
         .array(ruleActivationHistorySchema)
         .max(input.limit + 1)

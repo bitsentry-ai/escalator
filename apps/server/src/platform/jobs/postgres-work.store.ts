@@ -15,7 +15,7 @@ import type {
   WorkResult,
 } from "@bitsentry-escalator/features/application";
 
-function table(queue: WorkQueue): string {
+export function workTable(queue: WorkQueue): string {
   if (queue === "job") return "escalator_job";
   if (queue === "outbox") return "escalator_outbox";
   throw new Error("Invalid work queue");
@@ -47,7 +47,7 @@ export class PostgresWorkStore implements DurableWorkStore {
   }
   async due(input: WorkDueQuery): Promise<WorkDue[]> {
     validateWorkDue(input);
-    const relation = table(input.queue);
+    const relation = workTable(input.queue);
     return scopedTransaction(
       this.pool,
       input.workspaceId,
@@ -82,7 +82,7 @@ export class PostgresWorkStore implements DurableWorkStore {
     input: Parameters<DurableWorkStore["claim"]>[0],
   ): Promise<WorkLease | undefined> {
     validateWorkClaim(input);
-    const relation = table(input.queue);
+    const relation = workTable(input.queue);
     if (!input.kinds.length) return undefined;
     return this.scoped(
       input.workspaceId,
@@ -132,7 +132,7 @@ export class PostgresWorkStore implements DurableWorkStore {
   }
   async settle(lease: WorkLease, result: WorkResult): Promise<boolean> {
     validateWorkResult(lease, result);
-    const relation = table(lease.queue);
+    const relation = workTable(lease.queue);
     return this.scoped(lease.workspaceId, async (client) => {
       // Acquire the row lock before checking wall-clock expiry; a lock wait must
       // not let a previously evaluated expiry predicate authorize stale completion.
