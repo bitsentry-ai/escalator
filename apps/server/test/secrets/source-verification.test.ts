@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import type { Pool } from "pg";
 import { fixtureToken, seedSignalFixture } from "@escalator-test/signals";
 import {
@@ -13,15 +12,14 @@ import {
   SignalIngressError,
   type SourceVerificationUse,
 } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresSignalRepository } from "../../src/platform/database/repositories.js";
 import { scopedTransaction } from "../../src/platform/database/scoped.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import { PostgresSecretWriter } from "../../src/platform/secrets/postgres-secret.writer.js";
 import { PostgresSourceVerificationSecrets } from "../../src/platform/secrets/source-verification.store.js";
 import {
-  postgresFixture,
-  testDatabaseConfigured,
+  migratedFixture,
+  postgresTestOptions,
 } from "../database/postgres-fixture.js";
 import { batchReply } from "../support/pg-batch.js";
 function fixture() {
@@ -159,15 +157,9 @@ test("callback signature failures retain their safe classification while plainte
 
 test(
   "PostgreSQL releases a source secret only to its own receiver, workspace and purpose",
-  {
-    skip: testDatabaseConfigured()
-      ? false
-      : "Not runtime-verified: no configured disposable PostgreSQL",
-  },
+  postgresTestOptions,
   async () => {
-    const database = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const database = await migratedFixture();
     try {
       const workspaceId = workspaceIdSchema.parse(randomUUID());
       const signals = new PostgresSignalRepository(database.app);

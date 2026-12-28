@@ -120,9 +120,3 @@ export function redactEvidence(
     return { text: "[OMITTED]", truncated: true };
   return { text: result, truncated };
 }
-export function redactEvidenceText(
-  text: string,
-  knownSecrets: readonly string[] = [],
-): string {
-  return redactEvidence(text, knownSecrets).text;
-}

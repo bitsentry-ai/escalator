@@ -13,6 +13,7 @@ import {
   ruleCandidateInputSchema,
   type RuleCandidateInput,
 } from "../../contracts/rule-candidate-input.js";
+import { delay } from "../delay.js";
 import type { RuleProposalClaims } from "./proposal-ports.js";
 export interface RuleProposalExecutionPort extends RuleProposalClaims {
   prepare(claim: RuleProposalClaim): Promise<RuleCandidateInput | undefined>;
@@ -68,18 +69,6 @@ async function bounded<T>(
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
   }
-}
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener("abort", done, { once: true });
-    if (signal.aborted) done();
-  });
 }
 /** Renews the lease every 15 seconds until the signal aborts; a refused or failed renewal loses it. */
 async function renewLease(
@@ -200,9 +189,6 @@ export class RuleProposalConsumer {
       workspaceId: workspaceIdSchema.parse(options.workspaceId),
       runtimeId: opaqueIdSchema.parse(options.runtimeId),
     };
-  }
-  get active(): number {
-    return this.running ? 1 : 0;
   }
   private note(state: RuleProposalExecutionOutcome | "claim_failed") {
     try {

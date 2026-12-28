@@ -1,17 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import session from "express-session";
 import {
   workspaceIdSchema,
   workspaceSchema,
+  type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresSessionStore } from "../../src/platform/auth/session-store.js";
 import {
-  postgresFixture,
-  testDatabaseConfigured,
+  migratedFixture,
+  postgresTestOptions,
 } from "../database/postgres-fixture.js";
 
 function cookie(maxAge: number): session.Cookie {
@@ -21,11 +20,20 @@ function cookie(maxAge: number): session.Cookie {
   return value;
 }
 
-const options = {
-  skip: testDatabaseConfigured()
-    ? false
-    : "Not runtime-verified: no configured disposable PostgreSQL",
-};
+const insertWorkspace = (
+  fixture: Awaited<ReturnType<typeof migratedFixture>>,
+  id: WorkspaceId,
+) =>
+  fixture.repository.transaction(id, (tx) =>
+    tx.workspace.insert(
+      workspaceSchema.parse({
+        id,
+        name: "Sessions",
+        createdAt: tx.now,
+        updatedAt: tx.now,
+      }),
+    ),
+  );
 const save = (
   store: PostgresSessionStore,
   sid: string,
@@ -45,25 +53,13 @@ const destroy = (store: PostgresSessionStore, sid: string) =>
 
 test(
   "PostgreSQL sessions isolate workspaces and reject writes after revocation",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const fixture = await migratedFixture();
     try {
       const a = workspaceIdSchema.parse(randomUUID());
       const b = workspaceIdSchema.parse(randomUUID());
-      for (const id of [a, b])
-        await fixture.repository.transaction(id, async (tx) => {
-          await tx.workspace.insert(
-            workspaceSchema.parse({
-              id,
-              name: "Sessions",
-              createdAt: tx.now,
-              updatedAt: tx.now,
-            }),
-          );
-        });
+      for (const id of [a, b]) await insertWorkspace(fixture, id);
       const first = new PostgresSessionStore(fixture.app, a);
       const other = new PostgresSessionStore(fixture.app, b);
       const sid = "synthetic-opaque-session-id";
@@ -89,23 +85,12 @@ test(
 );
 test(
   "PostgreSQL logout wins against a concurrent session save",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const fixture = await migratedFixture();
     try {
       const id = workspaceIdSchema.parse(randomUUID());
-      await fixture.repository.transaction(id, async (tx) => {
-        await tx.workspace.insert(
-          workspaceSchema.parse({
-            id,
-            name: "Sessions",
-            createdAt: tx.now,
-            updatedAt: tx.now,
-          }),
-        );
-      });
+      await insertWorkspace(fixture, id);
       const store = new PostgresSessionStore(fixture.app, id);
       const data = { cookie: cookie(60_000) };
       await save(store, "concurrent", data);
@@ -123,23 +108,12 @@ test(
 
 test(
   "PostgreSQL sessions hash IDs, cap lifetime and reject expired state",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const fixture = await migratedFixture();
     try {
       const id = workspaceIdSchema.parse(randomUUID());
-      await fixture.repository.transaction(id, async (tx) => {
-        await tx.workspace.insert(
-          workspaceSchema.parse({
-            id,
-            name: "Sessions",
-            createdAt: tx.now,
-            updatedAt: tx.now,
-          }),
-        );
-      });
+      await insertWorkspace(fixture, id);
       const store = new PostgresSessionStore(fixture.app, id);
       const sid = "private-synthetic-session-id";
       const data = {

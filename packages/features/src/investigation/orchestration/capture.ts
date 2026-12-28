@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { evidenceKindSchema, opaqueIdSchema } from "../../contracts/index.js";
-import { modelProfileSchema } from "../models/profiles.js";
+import { modelProfileSchema } from "../../contracts/model-profile.js";
 import { investigationClaimSchema } from "./claims.js";
 import type {
   InvestigationClaim,

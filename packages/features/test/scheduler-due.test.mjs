@@ -2,15 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DurableWorkScheduler } from "../dist/esm/application/index.js";
-const options = {
-  leaseMs: 20000,
-  timeoutMs: 10000,
-  maxAttempts: 3,
-  retryBaseMs: 100,
-  retryMaxMs: 1000,
-  token: () => "fixture",
-  random: () => 0.5,
-};
+import { options } from "./scheduler-helpers.mjs";
 const lease = (input, kind) => ({
   ...input,
   id: `${kind}_${Math.random().toString(36).slice(2)}`,
@@ -62,20 +54,8 @@ test("an idle queue keeps every worker healthy", async (t) => {
   t.after(() => work.stop());
   await until(() => work.progress().laneAgeMs.every((age) => age !== null));
 });
-test("an offline database is reported and never looks healthy", async (t) => {
-  const errors = [];
-  const store = {
-    async due() {
-      throw new Error("offline");
-    },
-    async claim() {
-      throw new Error("database offline");
-    },
-    async settle() {
-      return true;
-    },
-  };
-  const work = new DurableWorkScheduler(
+function pagingScheduler(store, errors) {
+  return new DurableWorkScheduler(
     store,
     "org_fixture",
     {
@@ -89,6 +69,21 @@ test("an offline database is reported and never looks healthy", async (t) => {
       onError: (queue) => errors.push(queue),
     },
   );
+}
+test("an offline database is reported and never looks healthy", async (t) => {
+  const errors = [];
+  const store = {
+    async due() {
+      throw new Error("offline");
+    },
+    async claim() {
+      throw new Error("database offline");
+    },
+    async settle() {
+      return true;
+    },
+  };
+  const work = pagingScheduler(store, errors);
   work.start();
   t.after(() => work.stop());
   await until(() => errors.includes("job") && errors.includes("outbox"));
@@ -181,20 +176,7 @@ test("a failing job peek reports only the job queue and both queues still delive
       return true;
     },
   };
-  const work = new DurableWorkScheduler(
-    store,
-    "org_fixture",
-    {
-      job: new Map([["paging.step", async () => ({ state: "completed" })]]),
-      outbox: new Map([["paging.send", async () => ({ state: "completed" })]]),
-    },
-    options,
-    {
-      intervalMs: 60_000,
-      batchSize: 5,
-      onError: (queue) => errors.push(queue),
-    },
-  );
+  const work = pagingScheduler(store, errors);
   work.start();
   t.after(() => work.stop());
   await until(() => done.length === 2);

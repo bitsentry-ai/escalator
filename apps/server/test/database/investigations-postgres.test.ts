@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import {
   workspaceIdSchema,
   operationalIncidentSchema,
@@ -25,14 +24,11 @@ import {
   PostgresInvestigationRepository,
   type InvestigationDatabasePolicy,
 } from "../../src/platform/database/postgres-investigation.repository.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, testDatabaseConfigured } from "./postgres-fixture.js";
 async function create(): Promise<
   InvestigationReportFixture & { expireDuringAuthorization(): void }
 > {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
+  const database = await migratedFixture();
   const scope = workspaceIdSchema.parse("investigation_" + randomUUID());
   const other = workspaceIdSchema.parse("investigation_" + randomUUID());
   let observer: PoolClient | undefined;

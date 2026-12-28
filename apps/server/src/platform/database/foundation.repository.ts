@@ -1,4 +1,5 @@
 import { beginScoped, rollbackOrDestroy, type ScopeOptions } from "./scoped.js";
+import { pageOf, snake } from "./pg-jsonb.js";
 import { postgresWorkWriter } from "../jobs/postgres-work.writer.js";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 import {
@@ -20,7 +21,6 @@ import {
   type FoundationRepository,
   type FoundationTransaction,
   type EntityRepository,
-  type Page,
   type PageRequest,
   type AuditEvent,
 } from "@bitsentry-escalator/features/application";
@@ -37,8 +37,6 @@ const dates = (row: Row) => ({
   updatedAt: timestamp(row.updatedAt),
 });
 const common = ["createdAt", "updatedAt"];
-const snake = (key: string) =>
-  key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 // Column lists below are static; identifiers never originate in caller input.
 const columns = (keys: readonly string[]) =>
   keys.map((key) => `${snake(key)} AS "${key}"`).join(", ");
@@ -55,12 +53,6 @@ function pageLimit(page: PageRequest): number {
     throw new PersistenceError("invalid_page");
   }
   return page.limit;
-}
-function pageOf<T extends { id: string }>(rows: T[], limit: number): Page<T> {
-  return {
-    items: rows.slice(0, limit),
-    next: rows.length > limit ? rows[limit - 1].id : null,
-  };
 }
 
 export class PostgresFoundationRepository implements FoundationRepository {

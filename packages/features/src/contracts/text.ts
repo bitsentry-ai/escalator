@@ -8,3 +8,9 @@ export function storableText(value: string): boolean {
   });
 }
 export const unicodeMessage = "Expected PostgreSQL-compatible Unicode text";
+export function withoutControlCharacters(value: string): boolean {
+  return [...value].every((character) => {
+    const code = character.charCodeAt(0);
+    return code >= 32 && code !== 127;
+  });
+}

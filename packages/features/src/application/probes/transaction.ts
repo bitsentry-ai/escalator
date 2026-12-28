@@ -7,15 +7,12 @@ import {
 } from "../../contracts/probes.js";
 import { opaqueIdSchema } from "../../contracts/identity.js";
 import { observeProbe } from "../../domain/probes/observe.js";
-import { validateSyntheticProbe } from "../../domain/probes/assertions.js";
+import { validateSyntheticProbe } from "../../contracts/probe-validation.js";
 import { PersistenceError } from "../ports/persistence.js";
-import {
-  assertOpaquePage,
-  assertScoped,
-  required,
-} from "../ports/tx-helpers.js";
+import { assertScoped, required } from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalTransaction } from "../signals/ports.js";
+import { lockMonitor, lockReplacedMonitor } from "./monitor-records.js";
 import type { ProbeTransaction, ProbeRecordStore } from "./ports.js";
 import { probeScheduleSchema, probeJobId } from "./schedule.js";
 export class ProbePersistenceError extends Error {
@@ -53,14 +50,6 @@ export function probeTransaction(
     if (!value) throw new ProbePersistenceError("probe_not_locked");
     return value;
   };
-  async function lock(id: string) {
-    opaqueIdSchema.parse(id);
-    const value = await store.get(id, true);
-    if (!value) return undefined;
-    required(await base.sources.get(value.sourceId));
-    locked.set(id, value);
-    return value;
-  }
   return {
     ...base,
     probes: {
@@ -77,12 +66,9 @@ export function probeTransaction(
           store.capacitySummary(opaqueIdSchema.parse(excludeId)),
         ),
       get: (id) => guard.operation(() => store.get(opaqueIdSchema.parse(id))),
-      lock: (id) => guard.operation(() => lock(id)),
-      list: (input) =>
-        guard.operation(() => {
-          assertOpaquePage(input);
-          return store.list(input);
-        }),
+      lock: (id) =>
+        guard.operation(() => lockMonitor(store, base.sources, locked, id)),
+      list: (input) => guard.page(input, () => store.list(input)),
       put: (input, expected) =>
         guard.operation(async () => {
           const value = probeSchema.parse(input);
@@ -103,17 +89,13 @@ export function probeTransaction(
             source.environmentId !== value.environmentId
           )
             throw new ProbePersistenceError("invalid_source");
-          const current = await store.get(value.id, true);
-          if ((current?.version ?? null) !== expected) return false;
-          if (current)
-            for (const key of [
-              "sourceId",
-              "serviceId",
-              "environmentId",
-              "createdAt",
-            ] as const)
-              if (value[key] !== current[key])
-                throw new ProbePersistenceError("identity_change");
+          const { matches, current } = await lockReplacedMonitor(
+            store,
+            value,
+            expected,
+            () => new ProbePersistenceError("identity_change"),
+          );
+          if (!matches) return false;
           if (
             value.config.authSecretId !== null &&
             (value.enabled ||
@@ -174,11 +156,7 @@ export function probeTransaction(
       result: (id) =>
         guard.operation(() => store.result(opaqueIdSchema.parse(id))),
       results: (id, input) =>
-        guard.operation(() => {
-          opaqueIdSchema.parse(id);
-          assertOpaquePage(input);
-          return store.results(id, input);
-        }),
+        guard.page(input, () => store.results(opaqueIdSchema.parse(id), input)),
       recordResult: (input) =>
         guard.operation(async () => {
           const value = probeResultSchema.parse(input);

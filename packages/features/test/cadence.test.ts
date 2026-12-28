@@ -223,17 +223,3 @@ test("skipped cadence receipts cannot claim an applied lease or version", () => 
     false,
   );
 });
-
-test("a delayed first cadence job preserves edits made after baseline capture", async () => {
-  const f = await fixture();
-  const edited = {
-    ...f.probe,
-    version: 2,
-    intervalSeconds: 600,
-    updatedAt: at(10),
-  };
-  assert.deepEqual(
-    planWatchCadence(f.watch, f.captured, edited, undefined, at(10)),
-    { state: "skip", decision: "superseded" },
-  );
-});

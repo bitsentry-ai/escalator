@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { fixture, scope, at } from "./conformance/watch-cadence-fixture.js";
 import { WatchCadenceCoordinator } from "../src/application/deploy/cadence-coordinator.js";
 import { WatchProbeCadenceJobs } from "../src/application/deploy/cadence-jobs.js";
-import { defaultProbeLimits } from "../src/application/probes/capacity.js";
+import { defaultMonitorLimits } from "../src/application/probes/monitor-limits.js";
 import { pagingWorkId } from "../src/application/paging/work-ids.js";
 import { scheduleProbe } from "../src/application/probes/execute.js";
 import { fixtureDeployment } from "./conformance/deployments.js";
@@ -12,7 +12,7 @@ import { finishDeployment } from "../src/domain/deploy/lifecycle.js";
 import type { DeploymentWatchRecord } from "../src/contracts/index.js";
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const jobs = (f: Fixture) =>
-  new WatchProbeCadenceJobs(f.repo, { ...defaultProbeLimits });
+  new WatchProbeCadenceJobs(f.repo, { ...defaultMonitorLimits });
 async function claim(f: Fixture, kind: string, leaseMs = 60000) {
   const value = await f.repo.work.claim({
     workspaceId: scope,
@@ -86,6 +86,45 @@ async function edit(f: Fixture, intervalSeconds = 600) {
       ),
     );
     await scheduleProbe(context, next, tx.now);
+  });
+}
+/** Later baselines report the probe's current version, as a capture after an edit does. */
+async function pinBaselineVersion(f: Fixture) {
+  const captured = f.repo.watches.captureBaseline!;
+  const version = (await probe(f))!.version;
+  f.repo.watches.captureBaseline = (entry) => {
+    const snapshot = captured(entry);
+    return {
+      ...snapshot,
+      streams: snapshot.streams.map((stream) => ({
+        ...stream,
+        configurationVersion: version,
+      })),
+    };
+  };
+}
+/** Starts and finishes one more deployment, then initializes its watch. */
+function finishedWatch(f: Fixture, id: string) {
+  return f.repo.transaction(scope, async (tx) => {
+    const entry = await fixtureDeployment(tx, id);
+    await tx.deployments.insert(entry);
+    const result = finishDeployment(
+      entry.deployment,
+      {
+        version: 1,
+        source: entry.deployment.source,
+        externalId: id,
+        environmentId: entry.deployment.environmentId,
+        actor: "ci",
+        occurredAt: tx.now,
+        outcome: "SUCCEEDED",
+      },
+      tx.now,
+    );
+    if (result.state !== "changed")
+      throw new Error("expected a changed result");
+    await tx.deployments.replace(entry.targetId, result.deployment, 1);
+    return tx.watches.initialize(entry.targetId, id);
   });
 }
 test("cadence jobs tighten once, restore once, and retain the immutable receipt", async () => {
@@ -179,39 +218,8 @@ test("an overlapping watch extends the first restoration deadline", async () => 
   const original = (await owner(f))!;
   f.time(600);
   await edit(f, 60);
-  const captured = f.repo.watches.captureBaseline!;
-  const version = (await probe(f))!.version;
-  f.repo.watches.captureBaseline = (entry) => {
-    const snapshot = captured(entry);
-    return {
-      ...snapshot,
-      streams: snapshot.streams.map((stream) => ({
-        ...stream,
-        configurationVersion: version,
-      })),
-    };
-  };
-  const second = await f.repo.transaction(scope, async (tx) => {
-    const entry = await fixtureDeployment(tx, "second");
-    await tx.deployments.insert(entry);
-    const result = finishDeployment(
-      entry.deployment,
-      {
-        version: 1,
-        source: entry.deployment.source,
-        externalId: "second",
-        environmentId: entry.deployment.environmentId,
-        actor: "ci",
-        occurredAt: tx.now,
-        outcome: "SUCCEEDED",
-      },
-      tx.now,
-    );
-    if (result.state !== "changed")
-      throw new Error("expected a changed result");
-    await tx.deployments.replace(entry.targetId, result.deployment, 1);
-    return tx.watches.initialize(entry.targetId, "second");
-  });
+  await pinBaselineVersion(f);
+  const second = await finishedWatch(f, "second");
   await queue(f, second);
   const batch = await claim(f, "deployment.watch-cadence");
   assert.ok(
@@ -248,39 +256,8 @@ test("a later overlapping watch re-arms restoration after a terminal restore fai
   const failed = await claim(f, "deployment.watch-cadence-restore");
   assert.ok(await f.repo.work.settle(failed, { state: "failed" }));
   f.time(1900);
-  const version = (await probe(f))!.version;
-  const captured = f.repo.watches.captureBaseline!;
-  f.repo.watches.captureBaseline = (entry) => {
-    const snapshot = captured(entry);
-    return {
-      ...snapshot,
-      streams: snapshot.streams.map((stream) => ({
-        ...stream,
-        configurationVersion: version,
-      })),
-    };
-  };
-  const later = await f.repo.transaction(scope, async (tx) => {
-    const entry = await fixtureDeployment(tx, "later");
-    await tx.deployments.insert(entry);
-    const result = finishDeployment(
-      entry.deployment,
-      {
-        version: 1,
-        source: entry.deployment.source,
-        externalId: "later",
-        environmentId: entry.deployment.environmentId,
-        actor: "ci",
-        occurredAt: tx.now,
-        outcome: "SUCCEEDED",
-      },
-      tx.now,
-    );
-    if (result.state !== "changed")
-      throw new Error("expected a changed result");
-    await tx.deployments.replace(entry.targetId, result.deployment, 1);
-    return tx.watches.initialize(entry.targetId, "later");
-  });
+  await pinBaselineVersion(f);
+  const later = await finishedWatch(f, "later");
   await queue(f, later);
   const batch = await claim(f, "deployment.watch-cadence");
   assert.ok(
@@ -362,27 +339,7 @@ test("a replayed cadence coordinator queues every probe exactly once", async () 
       })),
     };
   };
-  const watch = await f.repo.transaction(scope, async (tx) => {
-    const entry = await fixtureDeployment(tx, "batch");
-    await tx.deployments.insert(entry);
-    const change = finishDeployment(
-      entry.deployment,
-      {
-        version: 1,
-        source: entry.deployment.source,
-        externalId: "batch",
-        environmentId: entry.deployment.environmentId,
-        actor: "ci",
-        occurredAt: tx.now,
-        outcome: "SUCCEEDED",
-      },
-      tx.now,
-    );
-    if (change.state !== "changed")
-      throw new Error("expected a changed result");
-    await tx.deployments.replace(entry.targetId, change.deployment, 1);
-    return tx.watches.initialize(entry.targetId, entry.deployment.id);
-  });
+  const watch = await finishedWatch(f, "batch");
   await queue(f, watch);
   const queued: string[] = [];
   for (;;) {
@@ -419,39 +376,8 @@ test("overlap cannot extend faster cadence after configured capacity is reduced"
   assert.ok(await f.repo.work.settle(initial, await jobs(f).tighten(initial)));
   await extraProbe(f, "load");
   f.time(600);
-  const captured = f.repo.watches.captureBaseline!;
-  const version = (await probe(f))!.version;
-  f.repo.watches.captureBaseline = (entry) => {
-    const snapshot = captured(entry);
-    return {
-      ...snapshot,
-      streams: snapshot.streams.map((stream) => ({
-        ...stream,
-        configurationVersion: version,
-      })),
-    };
-  };
-  const watch = await f.repo.transaction(scope, async (tx) => {
-    const entry = await fixtureDeployment(tx, "limited");
-    await tx.deployments.insert(entry);
-    const result = finishDeployment(
-      entry.deployment,
-      {
-        version: 1,
-        source: entry.deployment.source,
-        externalId: "limited",
-        environmentId: entry.deployment.environmentId,
-        actor: "ci",
-        occurredAt: tx.now,
-        outcome: "SUCCEEDED",
-      },
-      tx.now,
-    );
-    if (result.state !== "changed")
-      throw new Error("expected a changed result");
-    await tx.deployments.replace(entry.targetId, result.deployment, 1);
-    return tx.watches.initialize(entry.targetId, entry.deployment.id);
-  });
+  await pinBaselineVersion(f);
+  const watch = await finishedWatch(f, "limited");
   await queue(f, watch);
   const batch = await claim(f, "deployment.watch-cadence");
   assert.ok(

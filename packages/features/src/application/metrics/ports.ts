@@ -25,7 +25,6 @@ export interface MetricsTransaction extends SignalTransaction {
     lock(id: string): Promise<MetricMonitor | undefined>;
     list(page: PageRequest): Promise<Page<MetricMonitor>>;
     put(value: MetricMonitor, expectedVersion: number | null): Promise<boolean>;
-    version(id: string, version: number): Promise<MetricMonitor | undefined>;
     schedule(id: string): Promise<MetricSchedule | undefined>;
     putSchedule(value: MetricSchedule): Promise<void>;
     observation(id: string): Promise<MetricObservationRecord | undefined>;
@@ -52,7 +51,6 @@ export interface MetricsRecordStore {
   list(page: PageRequest): Promise<Page<MetricMonitor>>;
   /** A successful CAS also inserts an immutable configuration-version snapshot. */
   put(value: MetricMonitor, expectedVersion: number | null): Promise<boolean>;
-  version(id: string, version: number): Promise<MetricMonitor | undefined>;
   hasSecret(id: string): Promise<boolean>;
   schedule(id: string): Promise<MetricSchedule | undefined>;
   putSchedule(value: MetricSchedule): Promise<void>;

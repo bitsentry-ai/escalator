@@ -18,8 +18,7 @@ import type {
 } from "./proposal-ports.js";
 import type { RuleReplayCaptureTransaction } from "./replay-capture.js";
 import type { RuleBacktestTransaction } from "./backtest-ports.js";
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
+import { sameJson } from "../json.js";
 /** Host adapters share identity, revision and transaction-lifetime checks. The
  * database additionally fences leases, caps capacity and enforces tenant keys. */
 export function withRuleProposals<
@@ -106,7 +105,7 @@ export function withRuleProposals<
             "updatedAt",
           ]);
           for (const key of Object.keys(before) as (keyof RuleProposal)[])
-            if (!mutable.has(key) && !same(before[key], row[key]))
+            if (!mutable.has(key) && !sameJson(before[key], row[key]))
               throw new Error("Immutable proposal field changed");
           const allowed: Record<
             RuleProposal["status"],
@@ -121,7 +120,8 @@ export function withRuleProposals<
           };
           if (
             !allowed[before.status].includes(row.status) ||
-            (before.generation && !same(before.generation, row.generation)) ||
+            (before.generation &&
+              !sameJson(before.generation, row.generation)) ||
             (before.fullRunId && before.fullRunId !== row.fullRunId) ||
             (before.heldOutRunId && before.heldOutRunId !== row.heldOutRunId)
           )
@@ -174,7 +174,7 @@ export function withRuleProposals<
         guard.operation(async () => {
           const row = ruleProposalSchema.parse(raw);
           scope(row);
-          if (row.status !== "evaluating" || !same(row, locked.get(row.id)))
+          if (row.status !== "evaluating" || !sameJson(row, locked.get(row.id)))
             throw new Error("Evaluation requires a saved candidate");
           await store.scheduleEvaluation(row);
         }),

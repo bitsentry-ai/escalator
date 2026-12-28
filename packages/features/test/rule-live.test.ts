@@ -21,8 +21,7 @@ import { pagingWorkId } from "../src/application/paging/work-ids.js";
 import { resolvePageInTransaction } from "../src/application/paging/resolve.js";
 import { MemoryRuleLiveRepository } from "./conformance/memory-rule-live.js";
 import { seedPagingFixture } from "./conformance/paging.js";
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-07T00:00:00Z") + minute * 60000).toISOString();
+import { at } from "./conformance/rule-backtest-fixture.js";
 async function fixture(
   mode: RuleLiveRecord["mode"] = "active",
   persistenceSeconds = 0,

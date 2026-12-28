@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,8 +11,13 @@ import {
   type RetentionMaintenanceRepository,
   type DurableWorkStore,
 } from "@bitsentry-escalator/features/application";
-import type { RetentionPruningFixture } from "./retention-pruning.js";
-import { seedSignalFixture, fixtureSignal } from "./signals.js";
+import {
+  insertStaleSignal,
+  replayUsage,
+  type RetentionPruningFixture,
+} from "./retention-pruning.js";
+import { seedSignalFixture } from "./signals.js";
+import { conformanceTest } from "./register.js";
 export interface RetentionMaintenanceFixture extends RetentionPruningFixture {
   maintenance: RetentionMaintenanceRepository;
   work: DurableWorkStore;
@@ -23,12 +27,9 @@ export function retentionMaintenanceConformance(
   create: () => Promise<RetentionMaintenanceFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (
@@ -59,27 +60,7 @@ export function retentionMaintenanceConformance(
       await f.detection.transaction(scope, async (tx) => {
         for (let i = start; i < Math.min(count, start + 20); i++) {
           const id = `event-${String(i).padStart(3, "0")}`;
-          await tx.signals.insert({
-            ...fixtureSignal(tx, id, id),
-            observedAt: new Date(
-              Date.parse(tx.now) - 31 * 86400000,
-            ).toISOString(),
-          });
-          await tx.detection.recordProcessed({
-            id,
-            workspaceId: scope,
-            sourceId: "source",
-            incidentId: null,
-            disposition: "stale",
-            recordedAt: tx.now,
-          });
-          await tx.work.enqueue("job", {
-            id: `signal.process:${id}`,
-            kind: "signal.process",
-            idempotencyKey: id,
-            payload: { signalId: id },
-            dueAt: tx.now,
-          });
+          await insertStaleSignal(tx, id);
         }
       });
     const ids = Array.from(
@@ -92,16 +73,6 @@ export function retentionMaintenanceConformance(
       [scope, ids],
     );
   };
-  const usage = async (f: RetentionMaintenanceFixture, scope: WorkspaceId) =>
-    Number(
-      (
-        await f.query(
-          scope,
-          "SELECT payload_bytes FROM escalator_replay_usage WHERE __scope__=$1",
-          [scope],
-        )
-      )[0]!.payload_bytes,
-    );
   const claim = async (f: RetentionMaintenanceFixture, scope: WorkspaceId) => {
     const state = (await f.maintenance.read(scope))!;
     // Test-only deadline advancement; no sleeps and no alteration of the authoritative payload.
@@ -187,6 +158,7 @@ export function retentionMaintenanceConformance(
         f.maintenance.transaction(a, "foreign-source", async () => {
           assert.fail("Foreign source hint reached pruning transaction");
         }),
+        { code: "not_found" },
       );
       assert.deepEqual(await f.maintenance.read(a), before);
       await initializeRetentionMaintenance(f.maintenance, a);
@@ -198,7 +170,7 @@ export function retentionMaintenanceConformance(
     async (f, a, b) => {
       await seed(f, a, 105);
       await seed(f, b, 1);
-      const otherBytes = await usage(f, b);
+      const otherBytes = await replayUsage(f, b);
       await initializeRetentionMaintenance(f.maintenance, a);
       await step(f, a);
       const lease = await claim(f, a),
@@ -227,8 +199,8 @@ export function retentionMaintenanceConformance(
       assert.equal(completed.sourceId, null);
       assert.equal(completed.after, null);
       assert.ok(completed.completedAt);
-      assert.equal(await usage(f, a), 0);
-      assert.equal(await usage(f, b), otherBytes);
+      assert.equal(await replayUsage(f, a), 0);
+      assert.equal(await replayUsage(f, b), otherBytes);
       assert.equal(
         (await f.query(a, "SELECT signal_id FROM escalator_signal_tombstone"))
           .length,
@@ -263,7 +235,7 @@ export function retentionMaintenanceConformance(
       await step(f, a);
       const lease = await claim(f, a),
         before = (await f.maintenance.read(a))!,
-        bytes = await usage(f, a);
+        bytes = await replayUsage(f, a);
       await f.detection.transaction(a, (tx) =>
         tx.audit.append({
           id: `retention-audit:${before.jobId}`,
@@ -283,7 +255,7 @@ export function retentionMaintenanceConformance(
         ),
       );
       assert.deepEqual(await f.maintenance.read(a), before);
-      assert.equal(await usage(f, a), bytes);
+      assert.equal(await replayUsage(f, a), bytes);
       assert.equal(
         (await f.query(a, "SELECT id FROM escalator_signal_event")).length,
         1,

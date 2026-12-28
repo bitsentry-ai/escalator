@@ -3,11 +3,6 @@ import {
   boundedProbeJson,
   probeJsonValue,
 } from "../../contracts/probe-validation.js";
-export {
-  boundedProbeJson,
-  probeJsonValue,
-  validateSyntheticProbe,
-} from "../../contracts/probe-validation.js";
 type JsonAssertion = HttpProbeConfig["assertions"]["json"][number];
 function jsonAssertionHolds(assertion: JsonAssertion, value: unknown): boolean {
   if (assertion.operator === "equals") return Object.is(value, assertion.value);

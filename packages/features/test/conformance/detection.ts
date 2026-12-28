@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +15,7 @@ import {
   type DurableWorkStore,
 } from "@bitsentry-escalator/features/application";
 import { seedPagingFixture } from "./paging.js";
+import { conformanceTest } from "./register.js";
 export async function seedDetectionFixture(tx: DetectionTransaction) {
   await seedPagingFixture(tx);
   await tx.sources.insert(
@@ -81,12 +81,9 @@ export function detectionConformance(
   create: () => Promise<DetectionFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (

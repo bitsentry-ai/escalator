@@ -43,15 +43,10 @@ import {
   withRuleReplayCapture,
   withRuleResults,
   withWatchCadence,
-  type BaselineTransaction,
   type ConfigurationRepository,
   type ConfigurationTransaction,
   type CoverageRepository,
   type CoverageTransaction,
-  type DeploymentRepository,
-  type DeploymentTransaction,
-  type DeploymentWatchRepository,
-  type DeploymentWatchTransaction,
   type DetectionRepository,
   type DetectionTransaction,
   type FoundationTransaction,
@@ -386,75 +381,6 @@ export class PostgresHeartbeatRepository
             }
           : undefined;
       },
-    );
-  }
-}
-
-export class PostgresDeploymentRepository
-  extends DeploymentScopedRepository<DeploymentTransaction>
-  implements DeploymentRepository
-{
-  constructor(pool: Pool) {
-    super(pool, (base, db, guard, scope) =>
-      deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
-    );
-  }
-}
-
-export class PostgresCoverageRepository
-  extends DeploymentScopedRepository<CoverageTransaction>
-  implements CoverageRepository
-{
-  constructor(pool: Pool) {
-    super(pool, (base, db, guard, scope) =>
-      coverageTransaction(
-        deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
-        postgresCoverageStore(db, scope),
-        guard,
-      ),
-    );
-  }
-}
-
-export class PostgresDeploymentBaselineRepository
-  extends DeploymentScopedRepository<BaselineTransaction>
-  implements DeploymentRepository
-{
-  constructor(pool: Pool) {
-    super(pool, (base, db, guard, scope) =>
-      withDeploymentBaseline(
-        deploymentTransaction(base, postgresDeploymentStore(db, scope), guard),
-        postgresDeploymentBaselineStore(db, scope),
-        guard,
-      ),
-    );
-  }
-}
-
-export class PostgresDeploymentRuntimeRepository
-  extends DeploymentScopedRepository<CoverageTransaction & StuckDeploymentTransaction>
-  implements CoverageRepository, StuckDeploymentRepository
-{
-  constructor(pool: Pool, repos = new RepositoryConnections()) {
-    super(pool, (base, db, guard, scope) => {
-      const paging = pagingTransaction(base, postgresPagingStore(db, scope, repos), guard);
-      const coverage = coverageTransaction(
-        deploymentTransaction(paging, postgresDeploymentStore(db, scope), guard),
-        postgresCoverageStore(db, scope),
-        guard,
-      );
-      return withDeploymentTimeout({ ...paging, ...coverage }, guard);
-    });
-  }
-}
-
-export class PostgresDeploymentWatchRepository
-  extends DeploymentScopedRepository<DeploymentWatchTransaction & PagingTransaction>
-  implements DeploymentWatchRepository
-{
-  constructor(pool: Pool, repos = new RepositoryConnections()) {
-    super(pool, (base, db, guard, scope) =>
-      buildDeploymentWatchBase(base, db, guard, scope, repos).watch,
     );
   }
 }

@@ -17,7 +17,6 @@ export interface DetectionTransaction
       serviceId: string,
       environmentId: string,
     ): Promise<ServiceEnvironment | undefined>;
-    bindings(page: PageRequest): Promise<Page<ServiceEnvironment>>;
     putBinding(
       value: ServiceEnvironment,
       expectedVersion: number | null,
@@ -53,7 +52,6 @@ export interface DetectionRecordStore {
     environmentId: string,
     lock?: boolean,
   ): Promise<ServiceEnvironment | undefined>;
-  bindings(page: PageRequest): Promise<Page<ServiceEnvironment>>;
   putBinding(
     value: ServiceEnvironment,
     expectedVersion: number | null,

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import {
   migrate,
+  readMigrations,
   type Migration,
 } from "../../src/platform/database/migrate.js";
 import { PostgresFoundationRepository } from "../../src/platform/database/foundation.repository.js";
@@ -20,6 +21,12 @@ export function testDatabaseConfigured(
     );
   return Boolean(admin && app);
 }
+/** Options for tests that need the disposable database; they are skipped without one. */
+export const postgresTestOptions: { skip?: string } = testDatabaseConfigured()
+  ? {}
+  : {
+      skip: "Not runtime-verified: configure both ESCALATOR_TEST_DATABASE_URL and ESCALATOR_TEST_MIGRATION_DATABASE_URL on a disposable database",
+    };
 /** node-postgres URL options override Pool options: put the random scope in the URL. */
 export function scopedTestUrl(value: string, schema: string): string {
   if (!/^escalator_test_[a-f0-9]{32}$/.test(schema))
@@ -436,3 +443,36 @@ export async function postgresFixture(
     throw error;
   }
 }
+/** The fixture with every current migration applied. */
+export async function migratedFixture(
+  options?: Parameters<typeof postgresFixture>[1],
+) {
+  return postgresFixture(await readMigrations(resolve("migrations")), options);
+}
+/** Runs one statement as the application role inside a workspace; `__scope__` names its column. */
+export const scopedQuery =
+  (pool: Pool) =>
+  async (
+    scope: string,
+    sql: string,
+    values: unknown[] = [],
+  ): Promise<Record<string, unknown>[]> => {
+    const connection = await pool.connect();
+    try {
+      await connection.query("BEGIN");
+      await connection.query("SELECT set_config('app.workspace_id',$1,true)", [
+        scope,
+      ]);
+      const result = await connection.query<Record<string, unknown>>(
+        sql.replaceAll("__scope__", "workspace_id"),
+        values,
+      );
+      await connection.query("COMMIT");
+      return result.rows;
+    } catch (error) {
+      await connection.query("ROLLBACK");
+      throw error;
+    } finally {
+      connection.release();
+    }
+  };

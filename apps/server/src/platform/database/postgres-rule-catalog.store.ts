@@ -12,6 +12,7 @@ import {
   PersistenceError,
   type RuleCatalogStore,
 } from "@bitsentry-escalator/features/application";
+import { postgresRuleReplayStore } from "./postgres-rule-replay.store.js";
 export function postgresRuleCatalogStore(
   db: PoolClient,
   scope: WorkspaceId,
@@ -66,12 +67,7 @@ export function postgresRuleCatalogStore(
     },
     lockDefinition: bindings.lockDefinition,
     evidence: bindings.evidence,
-    async currentTime() {
-      const r = await db.query<{ now: string }>(
-        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`,
-      );
-      return r.rows[0].now;
-    },
+    currentTime: () => postgresRuleReplayStore(db, scope).currentTime(),
     async lock(id) {
       const hint = await read(id);
       if (!hint) return undefined;

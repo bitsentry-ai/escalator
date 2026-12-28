@@ -5,9 +5,7 @@ import {
 } from "../../contracts/rule-proposal.js";
 import {
   ruleReplayRunSchema,
-  storedRuleReplaySnapshotSchema,
   type RuleReplayRun,
-  type StoredRuleReplaySnapshot,
 } from "../../contracts/replay-run.js";
 import { compareUtcTimestamps } from "../../contracts/timestamps.js";
 import { PersistenceError } from "../ports/persistence.js";
@@ -17,10 +15,15 @@ import type {
   RuleProposalTransaction,
 } from "./proposal-ports.js";
 import { ruleProposalEvaluationJobId } from "./proposal-jobs.js";
+import { loadProposalCapture } from "./proposal-readiness.js";
 import { pagingWorkId } from "../paging/work-ids.js";
 import { deriveCandidateReplay } from "./candidate-replay.js";
 import { deriveHeldOutReplay } from "./held-out.js";
-import { enqueueRuleReplay, ruleReplayJobId } from "./replay-job.js";
+import {
+  enqueueRuleReplay,
+  queuedRuleReplayRun,
+  ruleReplayJobId,
+} from "./replay-job.js";
 import { ruleBacktestJobId } from "./backtest-job.js";
 async function save(
   tx: RuleProposalTransaction,
@@ -72,21 +75,6 @@ async function fail(
   );
   return { state: "completed" };
 }
-async function sourceFor(
-  tx: RuleProposalTransaction,
-  row: RuleProposal,
-): Promise<StoredRuleReplaySnapshot> {
-  const loaded = await tx.replay.snapshot(row.sourceSnapshotId);
-  if (!loaded) throw new Error("Proposal capture unavailable");
-  const source = storedRuleReplaySnapshotSchema.parse(loaded);
-  if (
-    source.workspaceId !== tx.workspaceId ||
-    source.snapshot.snapshotId !== row.sourceSnapshotId ||
-    source.inputHash !== row.sourceInputHash
-  )
-    throw new PersistenceError("scope_violation");
-  return source;
-}
 async function startReplay(
   tx: RuleProposalTransaction,
   row: RuleProposal,
@@ -94,11 +82,10 @@ async function startReplay(
   now: string,
 ): Promise<WorkResult> {
   if (!row.generation) throw new Error("Proposal candidate unavailable");
-  const source = await sourceFor(tx, row);
+  const source = await loadProposalCapture(tx, row);
   const stored = heldOut
     ? deriveHeldOutReplay(source, row.generation.candidate)
     : deriveCandidateReplay(source, row.generation.candidate);
-  // The held-out slot is shared with the existing sealed-evaluation use case.
   const id = pagingWorkId(
     tx.workspaceId,
     heldOut ? "rule-held-out-run" : "rule-proposal-full-run",
@@ -119,19 +106,15 @@ async function startReplay(
       );
   } else {
     await tx.capture.reserve();
-    run = ruleReplayRunSchema.parse({
-      id,
-      workspaceId: tx.workspaceId,
-      snapshotId: stored.snapshot.snapshotId,
-      inputHash: stored.inputHash,
-      revision: 1,
-      status: "queued",
-      nextBatch: 0,
-      cursor: null,
-      decisionCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    });
+    run = queuedRuleReplayRun(
+      {
+        id,
+        workspaceId: tx.workspaceId,
+        snapshotId: stored.snapshot.snapshotId,
+        inputHash: stored.inputHash,
+      },
+      now,
+    );
     await tx.capture.insert(stored, run);
     await enqueueRuleReplay(tx, run);
   }

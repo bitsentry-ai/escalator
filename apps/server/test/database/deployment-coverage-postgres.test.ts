@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   coverageConformance,
   seedCoverageFixture,
@@ -11,23 +10,14 @@ import {
   responderIdSchema,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
-import { PostgresCoverageRepository } from "../../src/platform/database/repositories.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
 import { PostgresSecretWriter } from "../../src/platform/secrets/postgres-secret.writer.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 async function create(coverageMutationPrivileges = false) {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-    { coverageMutationPrivileges },
-  );
+  const database = await migratedFixture({ coverageMutationPrivileges });
   const writer = new PostgresSecretWriter(
     database.app,
     SecretKeyRing.parse({
@@ -38,7 +28,7 @@ async function create(coverageMutationPrivileges = false) {
   );
   return {
     database,
-    repository: new PostgresCoverageRepository(database.app),
+    repository: new PostgresDeploymentWatchRuntimeRepository(database.app),
     configuration: new PostgresConfigurationRepository(database.app),
     work: new PostgresWorkStore(database.app),
     providerSecret: async (scope: WorkspaceId) =>
@@ -60,11 +50,11 @@ async function create(coverageMutationPrivileges = false) {
 coverageConformance(
   "standalone PostgreSQL deployment coverage",
   () => create(),
-  options,
+  postgresTestOptions,
 );
 test(
   "coverage decisions enforce RLS and append-only policies even with update/delete grants",
-  options,
+  postgresTestOptions,
   async () => {
     const fixture = await create(true);
     const a = workspaceIdSchema.parse("coverage_rls_a"),

@@ -232,8 +232,7 @@ export function eventCoverage(raw: EventCoverageInput): EventCoverageReport {
   const start = Date.parse(input.startAt),
     end = Date.parse(input.endAt),
     visible = Date.parse(input.visibleAt);
-  if (end <= start || end - start > 366 * 86400000 || end > visible)
-    throw new RangeError("Invalid coverage window");
+  assertCoverageWindow(start, end, visible);
   let visibleCount = 0,
     lateCount = 0,
     retrospectiveCount = 0;

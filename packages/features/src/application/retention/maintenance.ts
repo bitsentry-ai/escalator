@@ -231,17 +231,6 @@ async function persist(
   if (inserted !== "inserted" || !(await tx.maintenance.put(next, previous)))
     throw new Error("Retention successor conflict");
 }
-async function nextSource(
-  tx: RetentionMaintenanceTransaction,
-  after: string | null,
-) {
-  const next = await tx.maintenance.nextSource(after);
-  if (next === undefined) return null;
-  opaqueIdSchema.parse(next);
-  if (after !== null && next <= after)
-    throw new Error("Invalid retention source traversal");
-  return next;
-}
 export async function initializeRetentionMaintenance(
   repository: RetentionMaintenanceRepository,
   scope: WorkspaceId,
@@ -380,7 +369,7 @@ export class RetentionMaintenanceJobs {
   }> {
     if (state.sourceId === null)
       return {
-        sourceId: await nextSource(tx, null),
+        sourceId: (await tx.maintenance.nextSource(null)) ?? null,
         after: null,
         sweepStartedAt: tx.now,
       };
@@ -393,7 +382,7 @@ export class RetentionMaintenanceJobs {
     );
     if (result.complete)
       return {
-        sourceId: await nextSource(tx, state.sourceId),
+        sourceId: (await tx.maintenance.nextSource(state.sourceId)) ?? null,
         after: null,
         sweepStartedAt: state.sweepStartedAt,
       };

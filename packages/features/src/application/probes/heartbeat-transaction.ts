@@ -16,6 +16,7 @@ import {
 } from "../ports/tx-helpers.js";
 import type { TransactionGuard } from "../ports/transaction-guard.js";
 import type { SignalTransaction } from "../signals/ports.js";
+import { lockMonitor, lockReplacedMonitor } from "./monitor-records.js";
 import type {
   HeartbeatRecordStore,
   HeartbeatTransaction,
@@ -46,14 +47,6 @@ export function heartbeatTransaction(
   const scoped = (value: { workspaceId: string }) =>
     assertScoped(base.workspaceId, value);
   const owning = (id: string) => required(locked.get(id));
-  async function lock(id: string) {
-    opaqueIdSchema.parse(id);
-    const value = await store.get(id, true);
-    if (!value) return undefined;
-    required(await base.sources.get(value.sourceId));
-    locked.set(id, value);
-    return value;
-  }
   async function live(at: string) {
     const now = await base.currentTime();
     if (
@@ -67,12 +60,9 @@ export function heartbeatTransaction(
     ...base,
     heartbeats: {
       get: (id) => guard.operation(() => store.get(opaqueIdSchema.parse(id))),
-      lock: (id) => guard.operation(() => lock(id)),
-      list: (input) =>
-        guard.operation(() => {
-          assertOpaquePage(input);
-          return store.list(input);
-        }),
+      lock: (id) =>
+        guard.operation(() => lockMonitor(store, base.sources, locked, id)),
+      list: (input) => guard.page(input, () => store.list(input)),
       put: (input, expected) =>
         guard.operation(async () => {
           const value = heartbeatSchema.parse(input);
@@ -92,17 +82,13 @@ export function heartbeatTransaction(
             source.environmentId !== value.environmentId
           )
             throw new HeartbeatError("invalid_state");
-          const current = await store.get(value.id, true);
-          if ((current?.version ?? null) !== expected) return false;
-          if (current)
-            for (const key of [
-              "sourceId",
-              "serviceId",
-              "environmentId",
-              "createdAt",
-            ] as const)
-              if (current[key] !== value[key])
-                throw new HeartbeatError("invalid_state");
+          const { matches } = await lockReplacedMonitor(
+            store,
+            value,
+            expected,
+            () => new HeartbeatError("invalid_state"),
+          );
+          if (!matches) return false;
           if (!(await store.put(value, expected))) return false;
           locked.set(value.id, value);
           configured.add(value.id);

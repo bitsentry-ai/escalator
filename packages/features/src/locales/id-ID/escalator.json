@@ -52,8 +52,7 @@
     "loading": "Memuat layanan…",
     "empty": "Belum ada layanan.",
     "more": "Muat lebih banyak",
-    "retry": "Coba lagi",
-    "unavailable": "Escalator belum diaktifkan untuk organisasi ini."
+    "retry": "Coba lagi"
   },
   "ack": {
     "title": "Konfirmasi panggilan",

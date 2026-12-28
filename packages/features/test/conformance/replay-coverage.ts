@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -18,6 +17,7 @@ import { seedProbeFixture } from "./probes.js";
 import { seedMetricFixture, metricFixtureObservation } from "./metrics.js";
 import { fixtureSignal } from "./signals.js";
 import { compareUtcTimestamps } from "../../src/contracts/timestamps.js";
+import { conformanceTest } from "./register.js";
 export interface CoverageFixture extends ReplayRecordingFixture {
   coverage: ReplayCoverageRepository;
 }
@@ -26,12 +26,9 @@ export function replayCoverageConformance(
   create: (recording: boolean) => Promise<CoverageFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (f: CoverageFixture, a: WorkspaceId, b: WorkspaceId) => Promise<void>,

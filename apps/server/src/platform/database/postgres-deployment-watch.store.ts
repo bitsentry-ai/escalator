@@ -4,20 +4,14 @@ import {
   deploymentWatchRecordSchema,
   deploymentBaselinePinSeconds,
   type WorkspaceId,
-  type DeploymentWatchRecord,
 } from "@bitsentry-escalator/features/contracts";
 import {
   PersistenceError,
   type DeploymentWatchStore,
 } from "@bitsentry-escalator/features/application";
+import { encodeJsonb } from "./pg-jsonb.js";
 import { postgresPagingStore } from "./postgres-paging.store.js";
 import { watchSourceLocksSql } from "./deployment-baseline-sql.js";
-const data = (value: DeploymentWatchRecord) =>
-  JSON.stringify(
-    Object.fromEntries(
-      Object.entries(value).filter(([key]) => key !== "workspaceId"),
-    ),
-  );
 /** Target lock is held by the shared decorator. Capture-source locks precede
  * watch pins and any work enqueue; no network I/O occurs on this connection.
  */
@@ -69,7 +63,7 @@ export function postgresDeploymentWatchStore(
           value.finalizedAt,
           value.verdict,
           value.incidentId,
-          data(value),
+          encodeJsonb(value),
         ],
       );
       if (sources.length)
@@ -108,7 +102,7 @@ export function postgresDeploymentWatchStore(
           value.finalizedAt,
           value.verdict,
           value.incidentId,
-          data(value),
+          encodeJsonb(value),
           expectedRevision,
         ],
       );

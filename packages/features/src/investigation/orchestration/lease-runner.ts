@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { delay } from "../../application/delay.js";
 import { utcTimestampSchema } from "../../contracts/index.js";
 import type {
   InvestigationClaim,
@@ -73,18 +74,6 @@ async function waitFor<T>(
     signal.removeEventListener("abort", rejectStop);
   }
 }
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener("abort", done, { once: true });
-    if (signal.aborted) done();
-  });
-}
 /** Shared by worker and in-process hosts. The host authenticates/claims before calling.
  * Runtime shutdown leaves the durable intent reclaimable; it is not a user cancellation.
  * Publish uncertainty is explicit because a response can be lost after a DB commit.
@@ -136,7 +125,7 @@ export async function executeInvestigationClaim(
     if (signal.aborted) return unavailable();
     heartbeat = (async () => {
       while (!stopHeartbeat.signal.aborted) {
-        await sleep(options.heartbeatEveryMs, stopHeartbeat.signal);
+        await delay(options.heartbeatEveryMs, stopHeartbeat.signal);
         if (stopHeartbeat.signal.aborted) break;
         try {
           await renew();

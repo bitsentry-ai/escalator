@@ -1,10 +1,11 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { connect, type TLSSocket, type ConnectionOptions } from "node:tls";
 import { createTransport } from "nodemailer";
 import { emailCredentialsSchema } from "../../contracts/email-credentials.js";
+import { withoutControlCharacters } from "../../contracts/text.js";
 import type { EmailTransport } from "./email.js";
-import { isPublicChannelAddress } from "./public-address.js";
+import { abortable } from "./abortable.js";
+import { allPublicAddresses } from "./public-address.js";
 type Resolve = (host: string) => Promise<{ address: string; family: number }[]>;
 const failure = () => new Error("Email submission failed");
 /** No control characters in the subject, bounded sizes, and an Escalator message id. */
@@ -14,25 +15,10 @@ function assertSafeMessage(message: {
   messageId: string;
 }) {
   if (
-    Array.from(message.subject).some(
-      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
-    ) ||
+    !withoutControlCharacters(message.subject) ||
     message.subject.length > 500 ||
     Buffer.byteLength(message.text) > 24576 ||
     !/^<[a-f0-9]{64}@escalator\.invalid>$/.test(message.messageId)
-  )
-    throw failure();
-}
-/** Every resolved address must be a public address of its stated family. */
-function assertPublicAddresses(
-  addresses: readonly { address: string; family: number }[],
-) {
-  if (
-    !addresses.length ||
-    addresses.length > 64 ||
-    addresses.some(
-      (a) => isIP(a.address) !== a.family || !isPublicChannelAddress(a.address),
-    )
   )
     throw failure();
 }
@@ -98,11 +84,12 @@ export class PublicSmtpTransport implements EmailTransport {
     if (signal.aborted) abort();
     try {
       controller.signal.throwIfAborted();
-      const addresses = await this.bounded(
+      const addresses = await abortable(
         this.resolve(c.host),
         controller.signal,
+        failure,
       );
-      assertPublicAddresses(addresses);
+      if (!allPublicAddresses(addresses)) throw failure();
       controller.signal.throwIfAborted();
       const address = addresses[0];
       const socket = this.socket({
@@ -117,7 +104,7 @@ export class PublicSmtpTransport implements EmailTransport {
       socket.on("error", () => {
         /* Error details deliberately discarded. */
       });
-      await this.bounded(secureConnected(socket), controller.signal);
+      await abortable(secureConnected(socket), controller.signal, failure);
       controller.signal.throwIfAborted();
       mail = this.mailer({
         host: c.host,
@@ -145,7 +132,7 @@ export class PublicSmtpTransport implements EmailTransport {
         disableFileAccess: true,
         disableUrlAccess: true,
       });
-      const result = await this.bounded(
+      const result = await abortable(
         mail.sendMail({
           from: { address: c.from, name: "" },
           to: [{ address: c.to, name: "" }],
@@ -157,6 +144,7 @@ export class PublicSmtpTransport implements EmailTransport {
           disableUrlAccess: true,
         }),
         controller.signal,
+        failure,
       );
       controller.signal.throwIfAborted();
       return submissionOutcome(result, c.to);
@@ -169,15 +157,5 @@ export class PublicSmtpTransport implements EmailTransport {
       peer?.destroy();
       mail?.close();
     }
-  }
-  private bounded<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const abort = () => reject(failure());
-      signal.addEventListener("abort", abort, { once: true });
-      if (signal.aborted) abort();
-      operation
-        .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", abort));
-    });
   }
 }

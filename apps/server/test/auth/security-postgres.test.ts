@@ -1,24 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import { generate } from "otplib";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
 import { PostgresAccountSecurity } from "../../src/platform/auth/account-security.repository.js";
 import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
 import { issueToken } from "../../src/platform/auth/credentials.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import {
-  postgresFixture,
-  testDatabaseConfigured,
+  migratedFixture,
+  postgresTestOptions,
 } from "../database/postgres-fixture.js";
-const options = {
-  skip: testDatabaseConfigured()
-    ? false
-    : "Not runtime-verified: no configured disposable PostgreSQL",
-};
 async function prepare() {
-  const f = await postgresFixture(await readMigrations(resolve("migrations")));
+  const f = await migratedFixture();
   const scope = workspaceIdSchema.parse(randomUUID());
   const keys = SecretKeyRing.parse({
     version: 1,
@@ -59,7 +52,7 @@ async function enroll(f: Awaited<ReturnType<typeof prepare>>) {
 }
 test(
   "PostgreSQL MFA activation revokes old versions and rejects replayed enrollment codes",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -94,7 +87,7 @@ test(
 );
 test(
   "PostgreSQL re-enrollment replaces pending secrets and expired enrollment fails",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -135,7 +128,7 @@ test(
 );
 test(
   "PostgreSQL disabling MFA consumes factors and invalidates remaining recovery codes",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -164,7 +157,7 @@ test(
 );
 test(
   "PostgreSQL operator recovery is one-use, rotates credentials and revokes sessions and MFA",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {
@@ -202,7 +195,7 @@ test(
 
 test(
   "PostgreSQL expired operator grants cannot replace credentials",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await prepare();
     try {

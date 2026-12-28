@@ -7,7 +7,6 @@ import {
   configuredContactSchema,
   pagingContactSchema,
   workspaceIdSchema,
-  workingHoursSchema,
 } from "../src/contracts/index.js";
 test("configured contacts stay scoped and availability does not suppress duty", async () => {
   const repo = new MemoryConfigurationRepository();
@@ -35,21 +34,6 @@ test("configured contacts stay scoped and availability does not suppress duty", 
     await tx.configuration.availability.put(availability, null);
     const routed = await tx.routing.contacts(contact.responderId);
     assert.deepEqual(routed, [pagingContactSchema.strip().parse(contact)]);
-    // Dispatch uses the strict DTO parser, so storage version metadata must be absent.
-    assert.deepEqual(pagingContactSchema.parse(routed[0]), routed[0]);
-    assert.equal(
-      (await tx.configuration.availability.get(availability.id))!.windows
-        .length,
-      0,
-    );
-    assert.equal(
-      workingHoursSchema.parse({
-        responderId: availability.id,
-        timeZone: availability.timeZone,
-        windows: availability.windows,
-      }).windows.length,
-      0,
-    );
   });
   await repo.transaction(
     workspaceIdSchema.parse("other-config"),

@@ -7,6 +7,7 @@ import type {
 import type { ContactSettingsClient } from "../settings-client.js";
 import { useIncidentCollection as useCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { mergeById } from "../shared/editor-helpers.js";
 import { ContactEditor } from "./ContactEditor.js";
 import { CredentialForm } from "./CredentialForm.js";
 export function ContactsScreen({
@@ -51,12 +52,7 @@ export function ContactsScreen({
   const secrets = useCollection(listSecrets);
   const loading = contacts.loading || responders.loading || secrets.loading;
   const error = contacts.error || responders.error || secrets.error;
-  const options = [
-    ...created,
-    ...secrets.items.filter(
-      (item) => !created.some((value) => value.id === item.id),
-    ),
-  ];
+  const options = mergeById(created, secrets.items);
   return (
     <section aria-label={t("settings.contacts")}>
       <h1>{t("settings.contacts")}</h1>

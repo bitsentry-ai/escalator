@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import {
@@ -29,6 +28,7 @@ import {
   pagingWorkId,
   escalationSteps,
 } from "@bitsentry-escalator/features/application";
+import { conformanceTest } from "./register.js";
 
 export interface PagingFixture {
   repository: PagingRepository;
@@ -39,12 +39,9 @@ export function pagingConformance(
   create: () => Promise<PagingFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ): void {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (

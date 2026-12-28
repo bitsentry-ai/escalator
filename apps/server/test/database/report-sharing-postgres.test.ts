@@ -1,29 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { Pool } from "pg";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresReportSharingStore } from "../../src/platform/database/postgres-report-sharing.store.js";
 import {
-  postgresFixture,
+  migratedFixture,
+  postgresTestOptions,
   scopedTestUrl,
-  testDatabaseConfigured,
 } from "./postgres-fixture.js";
 
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure ESCALATOR_TEST_DATABASE_URL and ESCALATOR_TEST_MIGRATION_DATABASE_URL on a disposable database",
-    };
 const signal = () => AbortSignal.timeout(5000);
 
 test(
   "report sharing: one install row, arm and claim only, and one send a day",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const fixture = await migratedFixture();
     const schema = await fixture.app.query<{ schema: string }>(
       "SELECT current_schema() AS schema",
     );

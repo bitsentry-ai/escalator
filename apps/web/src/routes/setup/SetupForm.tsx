@@ -13,15 +13,7 @@ export function SetupForm({ pending, t, submit }: Props) {
       newPassword
       pending={pending}
       t={t}
-      submit={(values) =>
-        submit({
-          token: values.token,
-          login: values.login,
-          password: values.password,
-          displayName: values.displayName,
-          timeZone: values.timeZone,
-        })
-      }
+      submit={submit}
     />
   );
 }

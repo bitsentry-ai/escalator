@@ -5,8 +5,7 @@ import {
   transitionRuleProposalClaim,
   ruleProposalClaimDisposition,
 } from "../src/application/rules/proposal-claim-transition.js";
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-07T00:00:00Z") + minute * 60000).toISOString();
+import { at } from "./conformance/rule-backtest-fixture.js";
 function queued() {
   return ruleProposalSchema.parse({
     id: "proposal",

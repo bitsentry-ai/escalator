@@ -23,6 +23,7 @@ import {
   type WritePolicyInput,
   type WriteAvailabilityInput,
   type PreviewScheduleInput,
+  type WorkspaceId,
 } from "../../contracts/index.js";
 import { previewSchedule } from "../../domain/schedule/resolve.js";
 import {
@@ -35,6 +36,7 @@ import type {
   ConfigurationTransaction,
   ConfigurationKind,
   ConfigurationRecordMap,
+  VersionedRepository,
 } from "./ports.js";
 export class ConfigurationAccessError extends Error {
   constructor(
@@ -146,61 +148,66 @@ export class ConfigurationUseCases {
       metadata: { version },
     });
   }
-  async writeSchedule(actor: Actor, input: WriteScheduleInput) {
-    const { expectedVersion, ...fields } = writeScheduleSchema.parse(input);
+  /** Stores the version after `expectedVersion`, or version one when it is null, and audits it. */
+  private write<
+    T extends { id: string; workspaceId: WorkspaceId; version: number },
+  >(
+    actor: Actor,
+    kind: string,
+    expectedVersion: number | null,
+    parse: (owned: { workspaceId: WorkspaceId; version: number }) => T,
+    store: (tx: ConfigurationTransaction) => VersionedRepository<T>,
+  ): Promise<T> {
     return this.mutate(actor, async (tx) => {
-      const value = scheduleSchema.parse({
-        ...fields,
+      const value = parse({
         workspaceId: actor.workspaceId,
         version: (expectedVersion ?? 0) + 1,
       });
-      if (!(await tx.configuration.schedules.put(value, expectedVersion)))
+      if (!(await store(tx).put(value, expectedVersion)))
         throw new ConfigurationAccessError("conflict");
-      await this.audit(tx, actor, "schedule", value.id, value.version);
+      await this.audit(tx, actor, kind, value.id, value.version);
       return value;
     });
+  }
+  async writeSchedule(actor: Actor, input: WriteScheduleInput) {
+    const { expectedVersion, ...fields } = writeScheduleSchema.parse(input);
+    return this.write(
+      actor,
+      "schedule",
+      expectedVersion,
+      (owned) => scheduleSchema.parse({ ...fields, ...owned }),
+      (tx) => tx.configuration.schedules,
+    );
   }
   async writeContact(actor: Actor, input: WriteContactInput) {
     const { expectedVersion, ...fields } = writeContactSchema.parse(input);
-    return this.mutate(actor, async (tx) => {
-      const value = configuredContactSchema.parse({
-        ...fields,
-        workspaceId: actor.workspaceId,
-        version: (expectedVersion ?? 0) + 1,
-      });
-      if (!(await tx.configuration.contacts.put(value, expectedVersion)))
-        throw new ConfigurationAccessError("conflict");
-      await this.audit(tx, actor, "contact", value.id, value.version);
-      return value;
-    });
+    return this.write(
+      actor,
+      "contact",
+      expectedVersion,
+      (owned) => configuredContactSchema.parse({ ...fields, ...owned }),
+      (tx) => tx.configuration.contacts,
+    );
   }
   async writePolicy(actor: Actor, input: WritePolicyInput) {
     const { expectedVersion, ...fields } = writePolicySchema.parse(input);
-    return this.mutate(actor, async (tx) => {
-      const value = parsePolicy({
-        ...fields,
-        workspaceId: actor.workspaceId,
-        version: (expectedVersion ?? 0) + 1,
-      });
-      if (!(await tx.configuration.policies.put(value, expectedVersion)))
-        throw new ConfigurationAccessError("conflict");
-      await this.audit(tx, actor, "policy", value.id, value.version);
-      return value;
-    });
+    return this.write(
+      actor,
+      "policy",
+      expectedVersion,
+      (owned) => parsePolicy({ ...fields, ...owned }),
+      (tx) => tx.configuration.policies,
+    );
   }
   async writeAvailability(actor: Actor, input: WriteAvailabilityInput) {
     const { expectedVersion, ...fields } = writeAvailabilitySchema.parse(input);
-    return this.mutate(actor, async (tx) => {
-      const value = availabilitySchema.parse({
-        ...fields,
-        workspaceId: actor.workspaceId,
-        version: (expectedVersion ?? 0) + 1,
-      });
-      if (!(await tx.configuration.availability.put(value, expectedVersion)))
-        throw new ConfigurationAccessError("conflict");
-      await this.audit(tx, actor, "availability", value.id, value.version);
-      return value;
-    });
+    return this.write(
+      actor,
+      "availability",
+      expectedVersion,
+      (owned) => availabilitySchema.parse({ ...fields, ...owned }),
+      (tx) => tx.configuration.availability,
+    );
   }
   async coverage(actor: Actor, input: PreviewScheduleInput) {
     authorize(actor, "schedule:read");

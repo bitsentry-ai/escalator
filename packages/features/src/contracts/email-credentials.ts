@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withoutControlCharacters } from "./text.js";
 const mailbox = z
   .string()
   .email()
@@ -20,15 +21,7 @@ export const emailCredentialsSchema = z
         /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/,
       ),
     port: z.literal(465),
-    username: z
-      .string()
-      .min(1)
-      .max(320)
-      .refine((v) =>
-        Array.from(v).every(
-          (char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127,
-        ),
-      ),
+    username: z.string().min(1).max(320).refine(withoutControlCharacters),
     password: z
       .string()
       .min(1)

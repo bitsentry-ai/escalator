@@ -14,7 +14,7 @@ export const investigationExecutionAvailabilitySchema = z.enum([
   "integration_required",
 ]);
 type Scope = z.infer<typeof investigationScopeSchema>;
-const scopeKey = (scope: Scope) =>
+export const scopeKey = (scope: Scope) =>
   JSON.stringify([
     scope.workspaceId,
     scope.serviceId,

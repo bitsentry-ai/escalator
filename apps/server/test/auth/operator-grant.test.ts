@@ -21,6 +21,7 @@ test("operator grants use exclusive private files and persist only a digest", as
       writeOperatorGrant(file, async () =>
         assert.fail("existing file must not issue a new grant"),
       ),
+      { code: "EEXIST" },
     );
     assert.equal((await readFile(file, "utf8")).trim(), raw);
   } finally {
@@ -35,10 +36,12 @@ test("failed grant persistence removes the newly created file", async () => {
       writeOperatorGrant(file, async () => {
         throw new Error("storage unavailable");
       }),
+      /storage unavailable/,
     );
     await assert.rejects(stat(file), { code: "ENOENT" });
     await assert.rejects(
       writeOperatorGrant("relative", async () => assert.fail("invalid path")),
+      /Grant file must be absolute/,
     );
   } finally {
     await rm(dir, { recursive: true, force: true });

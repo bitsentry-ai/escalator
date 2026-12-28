@@ -1,13 +1,12 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import {
   portableRuleSchema,
   importRuleDraftSchema,
-  investigationSourceOptionsInputSchema,
   type PortableRule,
-  type IncidentPageInput,
 } from "../../contracts/index.js";
 import { Choice } from "../labels/Choice.js";
 import { styles } from "../incidents/styles.js";
+import { useSourceOptions } from "./useSourceOptions.js";
 import type { RulesProps } from "./types.js";
 import { useSubmitState } from "../shared/editor-helpers.js";
 export function RuleImport({
@@ -20,27 +19,7 @@ export function RuleImport({
     [source, setSource] = useState("");
   const action = useSubmitState("rules.importError"),
     kind = document?.rule.selector.kind;
-  const sources = useCallback(
-    async (page: IncidentPageInput) => {
-      if (!kind) return { items: [], next: null };
-      const result = await client.sources(
-        investigationSourceOptionsInputSchema.parse({
-          ...scope,
-          ...page,
-          kind: kind === "signal" ? "alert" : kind,
-        }),
-      );
-      return {
-        items: result.items.map((row) => ({
-          id: row.sourceId,
-          name: row.name,
-          enabled: row.enabled,
-        })),
-        next: result.next,
-      };
-    },
-    [client, scope.serviceId, scope.environmentId, kind],
-  );
+  const sources = useSourceOptions(client, scope, kind);
   return (
     <details>
       <summary>{t("rules.import")}</summary>

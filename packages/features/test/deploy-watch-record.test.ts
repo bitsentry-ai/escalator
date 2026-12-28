@@ -8,7 +8,6 @@ import {
   workspaceIdSchema,
   deploymentWatchRecordSchema,
   type DeploymentOutcome,
-  type WatchEvidenceWindow,
 } from "../src/contracts/index.js";
 import {
   startDeploymentWatch,
@@ -37,9 +36,9 @@ import {
   seedDeploymentFixture,
   fixtureDeployment,
 } from "./conformance/deployments.js";
+import { at, watchWindow } from "./fixtures/watch-window.js";
 const scope = workspaceIdSchema.parse("watch-record");
-const at = (s: number) =>
-  new Date(Date.parse("2026-10-04T00:00:00.000Z") + s * 1000).toISOString();
+const window = watchWindow(scope, "probe");
 async function entry(outcome: DeploymentOutcome = "SUCCEEDED", late = false) {
   const repository = new MemoryDeploymentRepository();
   await seedDeploymentFixture(
@@ -79,46 +78,13 @@ async function entry(outcome: DeploymentOutcome = "SUCCEEDED", late = false) {
     throw new Error("expected a changed result");
   return { ...value, deployment: transition.deployment };
 }
-function window(
-  from: number,
-  to: number,
-  visible: number,
-): WatchEvidenceWindow {
-  return {
-    workspaceId: scope,
-    streamId: "probe",
-    startAt: at(from),
-    endAt: at(to),
-    visibleAt: at(visible),
-    complete: true,
-    configurationCompatible: true,
-    segments: [
-      {
-        version: 1,
-        startAt: at(from),
-        endAt: at(to),
-        recordedAt: at(-1000),
-        enabled: true,
-        anchorAt: at(0),
-        stepSeconds: 60,
-      },
-    ],
-    samples: Array.from({ length: (to - from) / 60 }, (_, index) => {
-      const point = from + index * 60;
-      return {
-        id: `receipt-${point}`,
-        version: 1,
-        slotAt: at(point),
-        observedAt: at(point + 1),
-        receivedAt: at(point + 2),
-        usable: true,
-        reading: { kind: "probe" as const, state: "healthy" as const },
-      };
-    }),
-  };
-}
 function update(seconds = 2220, failed = false, threshold = 1) {
-  const watch = window(300, Math.min(seconds, 2100), Math.min(seconds, 2220));
+  const watch = window(
+    "probe",
+    300,
+    Math.min(seconds, 2100),
+    Math.min(seconds, 2220),
+  );
   if (failed) watch.samples[0].reading = { kind: "probe", state: "failed" };
   return {
     evaluatedAt: at(seconds),
@@ -138,7 +104,7 @@ function update(seconds = 2220, failed = false, threshold = 1) {
             critical: threshold === 1,
             failureThreshold: threshold,
           }),
-          baseline: window(-900, 0, 0),
+          baseline: window("probe", -900, 0, 0),
           watch,
         }),
       },
@@ -279,14 +245,14 @@ async function readerFixture() {
             measurementHash: "a".repeat(64),
           },
         ],
-        receipts: window(-900, 0, 0).samples,
+        receipts: window("probe", -900, 0, 0).samples,
       },
     ],
   };
   const baseline = baselineFromProjection(value, base);
   const projection = structuredClone(base);
   projection.capturedAt = at(2220);
-  projection.streams[0].receipts = window(300, 2100, 2220).samples;
+  projection.streams[0].receipts = window("probe", 300, 2100, 2220).samples;
   return { value, watch, baseline, projection };
 }
 test("captured criteria and historical measurements survive a post-window change", async () => {

@@ -9,6 +9,7 @@ import {
   type RuleHistorySnapshot,
 } from "../../contracts/rule-history.js";
 import { utcTimestampSchema } from "../../contracts/entities.js";
+import { outsideRuleScope } from "../../contracts/rule-scope.js";
 import { ruleWindowBounds, ruleSampleTime } from "../../domain/rules/time.js";
 import { PersistenceError } from "../ports/persistence.js";
 import { selectPeriodicCoverage } from "../retention/coverage.js";
@@ -18,19 +19,8 @@ import { expectDefined } from "../../contracts/expect-defined.js";
 type HistoryData = ReturnType<typeof ruleHistorySnapshotSchema.parse>;
 function assertHistoryScope(data: HistoryData, rule: DetectionRule): void {
   if (
-    data.workspaceId !== rule.workspaceId ||
-    data.serviceId !== rule.serviceId ||
-    data.environmentId !== rule.environmentId ||
-    data.kind !== rule.selector.kind ||
-    data.streamId !== rule.selector.streamId ||
-    data.receipts.some(
-      ({ sample }) =>
-        sample.workspaceId !== rule.workspaceId ||
-        sample.serviceId !== rule.serviceId ||
-        sample.environmentId !== rule.environmentId ||
-        sample.kind !== rule.selector.kind ||
-        sample.streamId !== rule.selector.streamId,
-    )
+    outsideRuleScope(data, rule) ||
+    data.receipts.some(({ sample }) => outsideRuleScope(sample, rule))
   )
     throw new PersistenceError("scope_violation");
 }

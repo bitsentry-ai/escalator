@@ -7,9 +7,8 @@ import {
 import { replayRuleWindows } from "../src/application/rules/replay.js";
 import { advanceRuleDecision } from "../src/domain/rules/advance.js";
 import type { RuleEvaluationState } from "../src/contracts/rule-state.js";
+import { at } from "./conformance/rule-backtest-fixture.js";
 
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-06T00:00:00Z") + minute * 60000).toISOString();
 const scope = {
   workspaceId: "org-a",
   serviceId: "service",
@@ -87,7 +86,6 @@ test("live and replay use identical deterministic transitions on the same retain
   });
   const replay = replayRuleWindows(input, null, budget);
   assert.equal(replay.status, "complete");
-  assert.equal(replay.nextDecisionAt, null);
   assert.deepEqual(replay.decisions, live);
   assert.deepEqual(input, original);
   assert.deepEqual(
@@ -203,22 +201,12 @@ test("sample-visit and decision budgets stop before an entire decision, without 
   assert.equal(batch.status, "budget_exhausted");
   assert.equal(batch.decisions.length, 1);
   assert.equal(batch.sampleVisits, 1);
-  assert.equal(batch.nextDecisionAt, at(2));
+  assert.equal(batch.cursor?.state.lastDecisionAt, at(1));
   const next = replayRuleWindows(input, batch.cursor, budget);
   assert.deepEqual(
     [...batch.decisions, ...next.decisions],
     replayRuleWindows(input, null, budget).decisions,
   );
-});
-test("cancellation returns a resumable cursor without executing another decision", () => {
-  const input = snapshot(),
-    controller = new AbortController();
-  controller.abort();
-  const first = replayRuleWindows(input, null, budget, controller.signal);
-  assert.equal(first.status, "cancelled");
-  assert.equal(first.cursor, null);
-  assert.equal(first.nextDecisionAt, at(1));
-  assert.deepEqual(first.decisions, []);
 });
 test("an oversized first window returns no partial decision when its sample budget is exhausted", () => {
   const input = snapshot();
@@ -230,7 +218,6 @@ test("an oversized first window returns no partial decision when its sample budg
   assert.equal(result.status, "budget_exhausted");
   assert.equal(result.cursor, null);
   assert.deepEqual(result.decisions, []);
-  assert.equal(result.nextDecisionAt, at(1));
 });
 test("empty probe history remains unknown rather than inventing samples", () => {
   const input = snapshot();

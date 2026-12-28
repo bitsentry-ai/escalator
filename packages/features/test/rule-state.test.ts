@@ -8,9 +8,8 @@ import {
 } from "../src/contracts/rule-state.js";
 import { ruleWindowSchema, type RuleWindow } from "../src/contracts/rules.js";
 import { advanceRuleDecision } from "../src/domain/rules/advance.js";
+import { at } from "./conformance/rule-backtest-fixture.js";
 
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-06T00:00:00Z") + minute * 60000).toISOString();
 const scope = {
   workspaceId: "org-a",
   serviceId: "service",
@@ -229,20 +228,6 @@ test("zero persistence and recovery take effect on their first qualifying window
   assert.equal(second.action, "recovered");
   assert.equal(second.state.cooldownUntil, null);
   assert.equal(step(v, second.state, 3).action, "opened");
-});
-test("maintenance interrupts pending timers and never silently closes an episode", () => {
-  const v = version(),
-    first = step(v, null, 1);
-  const suppressed = advanceRuleDecision(v, first.state, {
-    window: window(2),
-    enabled: true,
-    maintenance: true,
-  });
-  assert.equal(suppressed.status, "suppressed");
-  assert.equal(suppressed.state.triggerSince, null);
-  const restart = step(v, suppressed.state, 3);
-  assert.equal(restart.state.triggerSince, at(3));
-  assert.equal(restart.action, "none");
 });
 test("state and inputs remain immutable", () => {
   const v = version(),

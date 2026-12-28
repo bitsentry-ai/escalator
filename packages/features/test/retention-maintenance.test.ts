@@ -336,8 +336,10 @@ test("maintenance state is isolated by workspace and caught conflicts poison wri
       });
       await assert.rejects(
         tx.maintenance.put({ ...state, workspaceId: other }, state.revision),
+        /Invalid retention schedule identity/,
       );
     }),
+    /Invalid retention schedule identity/,
   );
   await f.foundation.transaction(scope, async (tx) =>
     assert.equal((await tx.audit.list({ limit: 100 })).items.length, 0),
@@ -355,8 +357,9 @@ test("maintenance transaction handles expire and schedule locks cannot be reused
   await assert.rejects(
     f.repository.transaction(scope, null, async (tx) => {
       await tx.maintenance.lock();
-      await assert.rejects(tx.maintenance.lock());
+      await assert.rejects(tx.maintenance.lock(), /already locked/);
     }),
+    /already locked/,
   );
 });
 test("failed maintenance is repaired with backoff while preserving its source and cursor", async () => {
@@ -450,16 +453,18 @@ test("retired work cleanup rejects repeated calls and calls after accounting sta
     f.repository.transaction(scope, "a", async (tx) => {
       await tx.maintenance.lock();
       await tx.retentionPrune.snapshot(null);
-      await assert.rejects(tx.maintenance.retireWork());
+      await assert.rejects(tx.maintenance.retireWork(), /cleanup order/);
     }),
+    /cleanup order/,
   );
   assert.deepEqual(await f.read(), before);
   await assert.rejects(
     f.repository.transaction(scope, "a", async (tx) => {
       await tx.maintenance.lock();
       assert.equal(await tx.maintenance.retireWork(), 2);
-      await assert.rejects(tx.maintenance.retireWork());
+      await assert.rejects(tx.maintenance.retireWork(), /cleanup order/);
     }),
+    /cleanup order/,
   );
   assert.deepEqual(await f.read(), before);
   await f.retired(101);

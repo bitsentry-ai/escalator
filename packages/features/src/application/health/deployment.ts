@@ -24,17 +24,7 @@ export class HealthDeployment {
   constructor(input: unknown = {}) {
     try {
       const parsed = deploymentSchema.parse(input);
-      this.policy = Object.freeze({
-        queryTimeoutMs:
-          parsed.limits?.queryTimeoutMs ?? defaultHealthPolicy.queryTimeoutMs,
-        maxSchedulerAgeMs:
-          parsed.limits?.maxSchedulerAgeMs ??
-          defaultHealthPolicy.maxSchedulerAgeMs,
-        maxPagingLagMs:
-          parsed.limits?.maxPagingLagMs ?? defaultHealthPolicy.maxPagingLagMs,
-        maxJobLagMs:
-          parsed.limits?.maxJobLagMs ?? defaultHealthPolicy.maxJobLagMs,
-      });
+      this.policy = Object.freeze({ ...defaultHealthPolicy, ...parsed.limits });
       this.watchdog = parsed.watchdog
         ? Object.freeze({ ...parsed.watchdog })
         : undefined;

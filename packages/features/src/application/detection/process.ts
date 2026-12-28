@@ -20,7 +20,6 @@ import { recoveryDeadline, scheduleRecovery } from "./recovery.js";
 export const signalProcessingPayloadSchema = z.strictObject({
   signalId: opaqueIdSchema,
 });
-const payloadSchema = signalProcessingPayloadSchema;
 const actor = { kind: "system", component: "detection" } as const;
 /** A newer active observation after this alert recovered is a relapse, even if it predates resolution. */
 const relapses = (alert: AlertState | undefined, signal: SignalEvent) =>
@@ -69,7 +68,7 @@ function assertSignalClaim(
     claimed.queue !== "job" ||
     claimed.kind !== "signal.process" ||
     claimed.id !== `signal.process:${signal.id}` ||
-    payloadSchema.parse(claimed.payload).signalId !== signal.id
+    signalProcessingPayloadSchema.parse(claimed.payload).signalId !== signal.id
   )
     throw new Error("Invalid signal processing claim");
 }
@@ -203,7 +202,7 @@ async function loadSignal(tx: DetectionTransaction, signalId: string) {
 export class SignalProcessing {
   constructor(private readonly repository: DetectionRepository) {}
   process(lease: WorkLease): Promise<WorkResult> {
-    const hint = payloadSchema.parse(lease.payload);
+    const hint = signalProcessingPayloadSchema.parse(lease.payload);
     return this.repository.transaction(lease.workspaceId, async (tx) => {
       const { signal, source } = await loadSignal(tx, hint.signalId);
       const locked = await lockAlertContext(tx, signal, source);

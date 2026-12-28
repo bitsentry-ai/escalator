@@ -1,7 +1,6 @@
 import { ruleReplaySnapshotSchema } from "../../src/contracts/rule-replay.js";
 import { rulePolicyFactSchema } from "../../src/contracts/rule-policy.js";
-export const at = (minute: number) =>
-  new Date(Date.parse("2026-10-07T00:00:00Z") + minute * 60000).toISOString();
+import { at } from "./rule-backtest-fixture.js";
 const scope = { workspaceId: "org", serviceId: "api", environmentId: "prod" },
   hash = "a".repeat(64);
 export function fixture() {

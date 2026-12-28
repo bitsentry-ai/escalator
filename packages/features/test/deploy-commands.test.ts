@@ -18,6 +18,7 @@ import {
   type DeploymentToken,
 } from "../src/contracts/index.js";
 import type { DeploymentRepository } from "../src/application/deploy/ports.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 const initial = "2026-10-04T00:00:00.000Z";
 async function fixture() {
   let at = Date.parse(initial),
@@ -269,21 +270,7 @@ test("scope gating and malformed tokens reject before scoped reads; request bodi
 test("audit failure rolls back deployment and receipt; the original request can succeed afterward", async () => {
   const f = await fixture(),
     issued = await f.issue();
-  const failing: DeploymentRepository = {
-    findTokenContext: (hash) => f.repository.findTokenContext(hash),
-    transaction: (scope, work) =>
-      f.repository.transaction(scope, (tx) =>
-        work({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository);
   const commands = new DeploymentCommands(
     new DeploymentAccess(failing, () => true),
     f.ids,
@@ -392,21 +379,7 @@ test("target creation and conditional edits share scoped policy validation and a
 
 test("issuance failure leaves no grant and mapping requires a scoped responder who can acknowledge", async () => {
   const f = await fixture();
-  const failing: DeploymentRepository = {
-    findTokenContext: (hash) => f.repository.findTokenContext(hash),
-    transaction: (scope, work) =>
-      f.repository.transaction(scope, (tx) =>
-        work({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit unavailable");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository);
   const manager = new DeploymentManagement(failing, f.ids);
   const before = await f.management.listTokens(f.actor, { targetId: "target" });
   await assert.rejects(

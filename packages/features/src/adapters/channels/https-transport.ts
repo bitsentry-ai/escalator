@@ -2,7 +2,8 @@ import { lookup } from "node:dns/promises";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import type { ChannelHttpTransport } from "./ports.js";
-import { isPublicChannelAddress } from "./public-address.js";
+import { abortable } from "./abortable.js";
+import { allPublicAddresses } from "./public-address.js";
 
 type Address = { address: string; family: number };
 type Resolve = (hostname: string) => Promise<Address[]>;
@@ -57,16 +58,8 @@ export class PublicHttpsChannelTransport implements ChannelHttpTransport {
       const hostname = url.hostname.replace(/^\[|\]$/g, "");
       const addresses = isIP(hostname)
         ? [{ address: hostname, family: isIP(hostname) }]
-        : await this.withAbort(this.resolve(hostname), controller.signal);
-      if (
-        !addresses.length ||
-        addresses.length > 64 ||
-        addresses.some(
-          (a) =>
-            isIP(a.address) !== a.family || !isPublicChannelAddress(a.address),
-        )
-      )
-        throw failure();
+        : await abortable(this.resolve(hostname), controller.signal, failure);
+      if (!allPublicAddresses(addresses)) throw failure();
       controller.signal.throwIfAborted();
       const peer = addresses[0];
       const options: RequestOptions & { autoSelectFamily: false } = {
@@ -89,16 +82,6 @@ export class PublicHttpsChannelTransport implements ChannelHttpTransport {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
     }
-  }
-  private withAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const abort = () => reject(failure());
-      signal.addEventListener("abort", abort, { once: true });
-      if (signal.aborted) abort();
-      operation
-        .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", abort));
-    });
   }
   private exchange(
     url: URL,

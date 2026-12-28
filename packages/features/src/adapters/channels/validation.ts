@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { opaqueIdSchema } from "../../contracts/identity.js";
+import type { ChannelSendResult } from "./ports.js";
 function isHttpLink(value: string): boolean {
   try {
     return ["https:", "http:"].includes(new URL(value).protocol);
@@ -31,4 +32,10 @@ export function decodeChannelSecret<T>(
   } catch {
     return undefined;
   }
+}
+/** Once the provider call has started, a failure cannot prove that nothing was delivered. */
+export function failedSend(started: boolean): ChannelSendResult {
+  return started
+    ? { outcome: "unknown", retryable: true }
+    : { outcome: "rejected", retryable: true, reason: "secret_unavailable" };
 }

@@ -4,7 +4,11 @@ import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresRetentionPolicyRepository } from "../../src/platform/database/repositories.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import {
+  postgresFixture,
+  postgresTestOptions,
+  scopedQuery,
+} from "./postgres-fixture.js";
 retentionAccountingConformance(
   "standalone PostgreSQL retention accounting",
   async (accounting) => {
@@ -19,34 +23,10 @@ retentionAccountingConformance(
       policies: new PostgresRetentionPolicyRepository(f.app),
       probes: new PostgresProbeRepository(f.app),
       metrics: new PostgresMetricsRepository(f.app),
-      async query(scope, sql, values = []) {
-        const connection = await f.app.connect();
-        try {
-          await connection.query("BEGIN");
-          await connection.query(
-            "SELECT set_config('app.workspace_id',$1,true)",
-            [scope],
-          );
-          const result = await connection.query(
-            sql.replaceAll("__scope__", "workspace_id"),
-            values,
-          );
-          await connection.query("COMMIT");
-          return result.rows;
-        } catch (error) {
-          await connection.query("ROLLBACK");
-          throw error;
-        } finally {
-          connection.release();
-        }
-      },
+      query: scopedQuery(f.app),
       upgrade: () => f.upgrade(all),
       dispose: () => f.dispose(),
     };
   },
-  testDatabaseConfigured()
-    ? {}
-    : {
-        skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-      },
+  postgresTestOptions,
 );

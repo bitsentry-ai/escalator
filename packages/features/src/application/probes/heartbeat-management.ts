@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import {
-  hasCapability,
   heartbeatSchema,
   heartbeatGrantSchema,
   signalSourceSchema,
@@ -25,19 +24,11 @@ import type {
   HeartbeatTransaction,
 } from "./heartbeat-ports.js";
 import { configureHeartbeat } from "./heartbeat.js";
+import { authorizeMonitor, MonitorManagementError } from "./monitor-access.js";
 import {
   heartbeatTokenHash,
   writeHeartbeatDeadline,
 } from "./heartbeat-intake.js";
-export class HeartbeatManagementError extends Error {
-  constructor(readonly code: "forbidden" | "conflict" | "invalid_expiry") {
-    super(code);
-  }
-}
-function authorize(actor: Actor, write = false) {
-  if (!hasCapability(actor.role, write ? "service:manage" : "service:read"))
-    throw new HeartbeatManagementError("forbidden");
-}
 export class HeartbeatManagement {
   constructor(
     private readonly repository: HeartbeatRepository,
@@ -66,14 +57,14 @@ export class HeartbeatManagement {
     });
   }
   async list(actor: Actor, input: { after?: string; limit?: number } = {}) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const page = heartbeatPageSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, (tx) =>
       tx.heartbeats.list(page),
     );
   }
   async get(actor: Actor, input: { id: string }) {
-    authorize(actor);
+    authorizeMonitor(actor);
     const { id } = heartbeatIdSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       const probe = await tx.heartbeats.get(id);
@@ -82,7 +73,7 @@ export class HeartbeatManagement {
     });
   }
   async create(actor: Actor, input: CreateHeartbeatInput) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const fields = createHeartbeatSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       const probe = heartbeatSchema.parse({
@@ -116,14 +107,11 @@ export class HeartbeatManagement {
     });
   }
   async update(actor: Actor, input: UpdateHeartbeatInput) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, expectedVersion, ...fields } =
       updateHeartbeatSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      const current = await tx.heartbeats.lock(id);
-      if (!current) throw new PersistenceError("not_found");
-      if (current.version !== expectedVersion)
-        throw new HeartbeatManagementError("conflict");
+      const current = await this.lockVersion(tx, id, expectedVersion);
       return this.save(
         tx,
         actor,
@@ -139,13 +127,10 @@ export class HeartbeatManagement {
     });
   }
   async disable(actor: Actor, input: { id: string; expectedVersion: number }) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, expectedVersion } = disableHeartbeatSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      const current = await tx.heartbeats.lock(id);
-      if (!current) throw new PersistenceError("not_found");
-      if (current.version !== expectedVersion)
-        throw new HeartbeatManagementError("conflict");
+      const current = await this.lockVersion(tx, id, expectedVersion);
       return this.save(
         tx,
         actor,
@@ -160,6 +145,17 @@ export class HeartbeatManagement {
       );
     });
   }
+  private async lockVersion(
+    tx: HeartbeatTransaction,
+    id: string,
+    expectedVersion: number,
+  ) {
+    const current = await tx.heartbeats.lock(id);
+    if (!current) throw new PersistenceError("not_found");
+    if (current.version !== expectedVersion)
+      throw new MonitorManagementError("conflict");
+    return current;
+  }
   private async save(
     tx: HeartbeatTransaction,
     actor: Actor,
@@ -169,7 +165,7 @@ export class HeartbeatManagement {
   ) {
     const old = await tx.heartbeats.state(probe.id);
     if (!(await tx.heartbeats.put(probe, expected)))
-      throw new HeartbeatManagementError("conflict");
+      throw new MonitorManagementError("conflict");
     if (expected !== null) {
       const source = await tx.sources.get(probe.sourceId);
       if (!source) throw new PersistenceError("not_found");
@@ -185,7 +181,7 @@ export class HeartbeatManagement {
           source.version,
         ))
       )
-        throw new HeartbeatManagementError("conflict");
+        throw new MonitorManagementError("conflict");
     }
     const next = configureHeartbeat(probe, old, tx.now);
     await tx.heartbeats.putState(next);
@@ -197,7 +193,7 @@ export class HeartbeatManagement {
     actor: Actor,
     input: { id: string; after?: string; limit?: number },
   ) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const { id, ...page } = heartbeatGrantPageSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       const result = await tx.heartbeats.grants(id, page);
@@ -217,7 +213,7 @@ export class HeartbeatManagement {
     });
   }
   async issueGrant(actor: Actor, input: { id: string; expiresAt: string }) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const fields = issueHeartbeatGrantSchema.parse(input);
     const token = `ehb_${randomBytes(32).toString("base64url")}`;
     return this.repository.transaction(actor.workspaceId, async (tx) => {
@@ -228,7 +224,7 @@ export class HeartbeatManagement {
         expiry <= Date.parse(await tx.currentTime()) ||
         expiry - Date.parse(tx.now) > 90 * 86400000
       )
-        throw new HeartbeatManagementError("invalid_expiry");
+        throw new MonitorManagementError("invalid_expiry");
       const grant = heartbeatGrantSchema.parse({
         id: this.newId(),
         workspaceId: actor.workspaceId,
@@ -245,7 +241,7 @@ export class HeartbeatManagement {
     });
   }
   async revokeGrant(actor: Actor, input: { id: string; grantId: string }) {
-    authorize(actor, true);
+    authorizeMonitor(actor, true);
     const fields = revokeHeartbeatGrantSchema.parse(input);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
       const probe = await tx.heartbeats.lock(fields.id);

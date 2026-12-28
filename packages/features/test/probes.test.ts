@@ -10,10 +10,10 @@ import {
 import { observeProbe } from "../src/domain/probes/observe.js";
 import {
   boundedProbeJson,
-  evaluateProbeResponse,
   probeJsonValue,
   validateSyntheticProbe,
-} from "../src/domain/probes/assertions.js";
+} from "../src/contracts/probe-validation.js";
+import { evaluateProbeResponse } from "../src/domain/probes/assertions.js";
 const config = httpProbeConfigSchema.parse({
   url: "https://example.test/health",
   method: "GET",

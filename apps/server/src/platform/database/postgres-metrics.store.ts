@@ -108,18 +108,6 @@ export function postgresMetricsStore(
       );
       return true;
     },
-    async version(id, version) {
-      const result = await connection.query<{ data: Record<string, unknown> }>(
-        "SELECT data FROM escalator_metric_version WHERE workspace_id=$1 AND monitor_id=$2 AND version=$3::bigint",
-        [scope, id, version],
-      );
-      return result.rows[0]
-        ? metricMonitorSchema.parse({
-            ...result.rows[0].data,
-            workspaceId: scope,
-          })
-        : undefined;
-    },
     hasSecret: (id) => hasProviderSecret(connection, scope, id),
     schedule: (id) =>
       readJsonb(

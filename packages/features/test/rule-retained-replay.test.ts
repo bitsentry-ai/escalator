@@ -15,7 +15,8 @@ import {
   encodeRuleReplayData,
   decodeRuleReplaySnapshot,
 } from "../src/application/rules/replay-storage-codec.js";
-import { at, fixture } from "./conformance/rule-retained-fixture.js";
+import { at } from "./conformance/rule-backtest-fixture.js";
+import { fixture } from "./conformance/rule-retained-fixture.js";
 const hash = "a".repeat(64);
 const budget = { maxDecisions: 60, maxSampleVisits: 100000 };
 test("captured retained history uses the live coverage and policy projection", async () => {

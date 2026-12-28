@@ -12,6 +12,7 @@ import {
   type RuleReplayBudget,
   type RuleReplayBatch,
 } from "../../contracts/rule-replay.js";
+import { outsideRuleScope } from "../../contracts/rule-scope.js";
 import type { DetectionRule, RuleSample } from "../../contracts/rules.js";
 import { advanceRuleDecision } from "../../domain/rules/advance.js";
 import { ruleSampleTime, ruleWindowBounds } from "../../domain/rules/time.js";
@@ -90,16 +91,7 @@ function validateScope(
     )
   )
     throw new Error("Replay cursor is not step aligned");
-  if (
-    snapshot.samples.some(
-      (sample) =>
-        sample.workspaceId !== rule.workspaceId ||
-        sample.serviceId !== rule.serviceId ||
-        sample.environmentId !== rule.environmentId ||
-        sample.streamId !== rule.selector.streamId ||
-        sample.kind !== rule.selector.kind,
-    )
-  )
+  if (snapshot.samples.some((sample) => outsideRuleScope(sample, rule)))
     throw new Error("Replay sample scope mismatch");
   if (
     cursor &&
@@ -125,7 +117,6 @@ export function replayRuleWindows(
   raw: RuleReplaySnapshot,
   prior: RuleReplayCursor | null,
   limits: RuleReplayBudget,
-  signal?: AbortSignal,
 ): RuleReplayBatch {
   const snapshot = ruleReplaySnapshotSchema.parse(raw),
     budget = ruleReplayBudgetSchema.parse(limits);
@@ -155,7 +146,6 @@ export function replayRuleWindows(
     status: "complete",
     decisions: [],
     cursor,
-    nextDecisionAt: null,
     sampleVisits: 0,
   };
   for (; at <= end; at += step) {
@@ -163,12 +153,10 @@ export function replayRuleWindows(
     const from = after(rule, samples, bounds.start),
       to = after(rule, samples, bounds.end);
     if (
-      signal?.aborted ||
       result.decisions.length >= budget.maxDecisions ||
       result.sampleVisits + to - from > budget.maxSampleVisits
     ) {
-      result.status = signal?.aborted ? "cancelled" : "budget_exhausted";
-      result.nextDecisionAt = new Date(at).toISOString();
+      result.status = "budget_exhausted";
       break;
     }
     const policy = visibleInterval(policies, at),

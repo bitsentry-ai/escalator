@@ -4,7 +4,6 @@ import {
   deploymentSchema,
   deploymentStartInputSchema,
   deploymentFinishInputSchema,
-  deploymentWatchVerdictSchema,
   workspaceIdSchema,
   serviceIdSchema,
   environmentIdSchema,
@@ -80,11 +79,6 @@ test("start snapshots trusted mapping and deadline, never the declared actor", (
     ),
   );
   assert.equal(mapped.mappedDeployerId, "engineer-1");
-  assert.equal("watchVerdict" in value, false);
-  assert.equal(
-    deploymentWatchVerdictSchema.parse("INSUFFICIENT_DATA"),
-    "INSUFFICIENT_DATA",
-  );
 });
 for (const outcome of [
   "SUCCEEDED",

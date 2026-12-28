@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -23,6 +22,7 @@ import {
   seedDeploymentFixture,
   type DeploymentFixture,
 } from "./deployments.js";
+import { conformanceTest } from "./register.js";
 export interface CoverageFixture extends DeploymentFixture {
   repository: CoverageRepository;
   providerSecret(scope: WorkspaceId): Promise<string>;
@@ -118,12 +118,9 @@ export function coverageConformance(
   create: () => Promise<CoverageFixture>,
   options: {
     skip?: string;
-    register?: (title: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import {
   workspaceIdSchema,
   signalSourceSchema,
@@ -14,22 +13,14 @@ import {
   seedDeploymentFixture,
   fixtureDeployment,
 } from "@escalator-test/deployments";
-import { PostgresDeploymentWatchRepository } from "../../src/platform/database/repositories.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
 async function create(withProbe = false) {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
-  const repository = new PostgresDeploymentWatchRepository(database.app);
+  const database = await migratedFixture();
+  const repository = new PostgresDeploymentWatchRuntimeRepository(database.app);
   const configuration = new PostgresConfigurationRepository(database.app);
   const work = new PostgresWorkStore(database.app);
   const f = {
@@ -123,7 +114,7 @@ async function create(withProbe = false) {
 }
 test(
   "PostgreSQL watch initialization is scoped, durable and idempotent under concurrent callers",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
@@ -134,7 +125,9 @@ test(
       const [first, second] = await Promise.all([initialize(), initialize()]);
       assert.deepEqual(second, first);
       assert.equal(first.revision, 1);
-      const fresh = new PostgresDeploymentWatchRepository(f.database.app);
+      const fresh = new PostgresDeploymentWatchRuntimeRepository(
+        f.database.app,
+      );
       assert.deepEqual(
         await fresh.transaction(f.scope, (tx) =>
           tx.watches.get(f.entry.targetId, f.entry.deployment.id),
@@ -154,7 +147,7 @@ test(
 );
 test(
   "PostgreSQL watch CAS and poisoned rollback preserve the previous record",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
@@ -209,7 +202,7 @@ test(
 
 test(
   "PostgreSQL watch pins the captured source and RLS hides both records without scope",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create(true);
     try {

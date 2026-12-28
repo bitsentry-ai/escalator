@@ -1,4 +1,4 @@
-import { beginScoped } from "./scoped.js";
+import { beginScoped, rollbackOrDestroy } from "./scoped.js";
 import type { Pool, PoolClient } from "pg";
 import {
   workspaceIdSchema,
@@ -55,13 +55,7 @@ export async function investigationTransaction<T>(
       await db.query("COMMIT");
       return value;
     } catch (error) {
-      if (!released) {
-        try {
-          await db.query("ROLLBACK");
-        } catch {
-          release(true);
-        }
-      }
+      if (!released && (await rollbackOrDestroy(db))) release(true);
       throw error;
     }
   })();

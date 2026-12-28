@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import type { Pool } from "pg";
 import { seedPagingFixture } from "@escalator-test/paging";
 import {
@@ -9,16 +8,9 @@ import {
   workspaceSchema,
   type WorkspaceId,
 } from "@bitsentry-escalator/features/contracts";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
 import { PostgresDiagnosticsReader } from "../../src/platform/database/postgres-diagnostics.reader.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure ESCALATOR_TEST_DATABASE_URL and ESCALATOR_TEST_MIGRATION_DATABASE_URL on a disposable database",
-    };
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 
 async function scoped(
   pool: Pool,
@@ -83,11 +75,9 @@ function total(value: unknown): number {
 
 test(
   "diagnostics counts seeded rows and stays inside the workspace",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await postgresFixture(
-      await readMigrations(resolve("migrations")),
-    );
+    const fixture = await migratedFixture();
     try {
       const a = workspaceIdSchema.parse("diagnostics_a");
       const b = workspaceIdSchema.parse("diagnostics_b");

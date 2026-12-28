@@ -24,6 +24,21 @@ export function ruleReplayJobId(
 ) {
   return pagingWorkId(scope, "rule-replay", runId, String(batch));
 }
+export function queuedRuleReplayRun(
+  run: Pick<RuleReplayRun, "id" | "workspaceId" | "snapshotId" | "inputHash">,
+  now: string,
+): RuleReplayRun {
+  return ruleReplayRunSchema.parse({
+    ...run,
+    revision: 1,
+    status: "queued",
+    nextBatch: 0,
+    cursor: null,
+    decisionCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
 export async function enqueueRuleReplay(
   tx: RuleReplayTransaction,
   raw: RuleReplayRun,
@@ -110,11 +125,7 @@ export class RuleReplayExecution {
         maxDecisions: 60,
         maxSampleVisits: 100000,
       });
-      if (
-        !batch.decisions.length ||
-        !batch.cursor ||
-        batch.status === "cancelled"
-      )
+      if (!batch.decisions.length || !batch.cursor)
         throw new Error("Replay did not advance");
       const next = ruleReplayRunSchema.parse({
         ...row,

@@ -2,6 +2,7 @@ import type { WorkspaceId } from "../../contracts/identity.js";
 import { heartbeatPingSchema } from "../../contracts/heartbeat.js";
 import type { HeartbeatRepository } from "./heartbeat-ports.js";
 import { HeartbeatIntake, HeartbeatIngressError } from "./heartbeat-intake.js";
+import { isJsonContentType } from "../json.js";
 function heartbeatErrorStatus(code: string): 401 | 409 | 400 {
   if (code === "invalid_token") return 401;
   if (code === "stale_ping") return 409;
@@ -41,20 +42,13 @@ export class HeartbeatHttp {
   constructor(
     repository: HeartbeatRepository,
     allowed: (scope: WorkspaceId) => boolean,
-    private readonly available = () => true,
   ) {
     this.intake = new HeartbeatIntake(repository, allowed);
   }
   async accept(request: HeartbeatHttpRequest): Promise<HeartbeatHttpResponse> {
-    if (!this.available())
-      return { status: 503, body: { error: "unavailable" } };
     if (request.body.byteLength > HEARTBEAT_MAX_BYTES)
       return { status: 413, body: { error: "body_too_large" } };
-    if (
-      !/^application\/json(?:\s*;\s*charset\s*=\s*utf-8)?\s*$/i.test(
-        request.contentType ?? "",
-      )
-    )
+    if (!isJsonContentType(request.contentType))
       return { status: 415, body: { error: "unsupported_content_type" } };
     const match = /^Bearer (ehb_[A-Za-z0-9_-]{43})$/i.exec(
       request.authorization ?? "",

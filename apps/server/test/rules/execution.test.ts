@@ -8,7 +8,7 @@ import {
 } from "@bitsentry-escalator/features/contracts";
 import type { BoundedModelHttp } from "@bitsentry-escalator/features/investigation";
 import { standaloneRuleProposalExecution } from "../../src/features/escalator/rules/execution.js";
-import { SecretKeyRing } from "../../src/platform/secrets/keyring.js";
+import { testKeyRing } from "../support/key-ring.js";
 import type { PostgresRuleProposalModelAccess } from "../../src/platform/database/rule-proposal-model-access.js";
 function fixture() {
   const parameters = {
@@ -121,11 +121,7 @@ function fixture() {
       };
     },
   };
-  const keys = SecretKeyRing.parse({
-    version: 1,
-    activeKeyId: "test",
-    keys: { test: Buffer.alloc(32, 7).toString("base64") },
-  });
+  const keys = testKeyRing();
   return {
     input,
     claim,

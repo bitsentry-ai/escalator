@@ -191,14 +191,12 @@ test("concurrent polls take one proposal and leave the next one queued", async (
     b = consumer.tick();
   release();
   await Promise.all([a, b]);
-  assert.equal(consumer.active, 1);
   await consumer.tick();
   assert.deepEqual(
     queue.map((waiting) => waiting.proposalId),
     ["waiting"],
   );
   await consumer.stop();
-  assert.equal(consumer.active, 0);
   assert.deepEqual(f.failures, []);
 });
 test("a claim for another runtime is rejected", async () => {

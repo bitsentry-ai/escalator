@@ -50,7 +50,7 @@ type State = {
   work: MemoryWork[];
   extensions: Record<string, unknown>;
 };
-function page<T extends { id: string }>(
+export function page<T extends { id: string }>(
   values: T[],
   query: PageRequest,
 ): Page<T> {

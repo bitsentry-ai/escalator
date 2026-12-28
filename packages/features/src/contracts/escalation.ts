@@ -8,6 +8,24 @@ import {
 } from "./identity.js";
 import { scheduleIdSchema } from "./schedule.js";
 export const escalationTargetSchema = z.enum(["primary", "peer", "fallback"]);
+export function requireUniqueRecipients(
+  policy: {
+    fallbackResponderIds: readonly string[];
+    terminal: { notifyResponderIds: readonly string[] };
+  },
+  ctx: z.RefinementCtx,
+): void {
+  for (const [path, ids] of [
+    [["fallbackResponderIds"], policy.fallbackResponderIds],
+    [["terminal", "notifyResponderIds"], policy.terminal.notifyResponderIds],
+  ] as const)
+    if (new Set(ids).size !== ids.length)
+      ctx.addIssue({
+        code: "custom",
+        message: "Recipients must be unique",
+        path: [...path],
+      });
+}
 export const escalationPolicySchema = z
   .strictObject({
     id: opaqueIdSchema,
@@ -56,16 +74,7 @@ export const escalationPolicySchema = z
           "Steps must start at zero with unique IDs and increasing offsets",
         path: ["steps"],
       });
-    for (const [name, ids] of [
-      ["fallbackResponderIds", policy.fallbackResponderIds],
-      ["terminal.notifyResponderIds", policy.terminal.notifyResponderIds],
-    ] as const)
-      if (new Set(ids).size !== ids.length)
-        ctx.addIssue({
-          code: "custom",
-          message: "Recipients must be unique",
-          path: name.split("."),
-        });
+    requireUniqueRecipients(policy, ctx);
   });
 export type EscalationPolicy = z.infer<typeof escalationPolicySchema>;
 export type EscalationTarget = z.infer<typeof escalationTargetSchema>;

@@ -26,7 +26,6 @@ function fixture() {
     timeZone: "UTC",
     totpSecretId: null,
     totpPendingSecretId: null,
-    totpPendingExpiresAt: null,
     totpLastStep: null,
   };
   const stored: {

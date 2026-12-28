@@ -10,6 +10,7 @@ import { finishDeployment } from "../../src/domain/deploy/lifecycle.js";
 import { baselineFromProjection } from "../../src/application/deploy/baseline-reader.js";
 import { seedDeploymentFixture, fixtureDeployment } from "./deployments.js";
 import { MemoryWatchCadenceRepository } from "./memory-watch-cadence.js";
+import { probeFixtureConfig } from "./probes.js";
 export const scope = workspaceIdSchema.parse("cadence-storage");
 export const at = (s: number) =>
   new Date(Date.parse("2026-10-05T00:00:00Z") + s * 1000).toISOString();
@@ -61,16 +62,7 @@ export async function fixture() {
         critical: true,
         failureThreshold: 1,
         recoveryThreshold: 2,
-        config: {
-          url: "https://example.test/health",
-          method: "GET",
-          body: null,
-          authSecretId: null,
-          timeoutMs: 1000,
-          maxResponseBytes: 1000,
-          assertions: { status: [200], contains: null, json: [] },
-          syntheticWrite: null,
-        },
+        config: probeFixtureConfig,
         createdAt: tx.now,
         updatedAt: tx.now,
       }),

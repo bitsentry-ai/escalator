@@ -2,7 +2,6 @@ import { z } from "zod";
 /** Increment for incompatible package contracts, independently of migration count. */
 export const ESCALATOR_CONTRACT_VERSION = 1;
 export const ESCALATOR_SCHEMA_VERSION = 1;
-export const ESCALATOR_CONTRACT_HEADER = "x-escalator-contract-version";
 const version = z.number().int().min(1).max(2147483647);
 export const schemaCompatibilitySchema = z
   .strictObject({
@@ -44,15 +43,6 @@ export function assertEscalatorCompatibility(
     row.schemaVersion > adapter.maximumSchemaVersion ||
     adapter.contractVersion < row.minimumContractVersion ||
     adapter.contractVersion > row.maximumContractVersion
-  )
-    throw new EscalatorCompatibilityError();
-}
-/** The pre-header protocol is explicitly contract 1, never an arbitrary fallback. */
-export function assertEscalatorWorkerContract(header: unknown): void {
-  const legacy = header === undefined;
-  if (
-    (legacy && ESCALATOR_CONTRACT_VERSION !== 1) ||
-    (!legacy && header !== String(ESCALATOR_CONTRACT_VERSION))
   )
     throw new EscalatorCompatibilityError();
 }

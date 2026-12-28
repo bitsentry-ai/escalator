@@ -12,8 +12,7 @@ import {
 } from "../src/application/rules/replay-job.js";
 import { replayRuleWindows } from "../src/application/rules/replay.js";
 import { MemoryRuleReplayRepository } from "./conformance/memory-rule-replay.js";
-const at = (minute: number) =>
-  new Date(Date.parse("2026-10-07T00:00:00Z") + minute * 60000).toISOString();
+import { at } from "./conformance/rule-backtest-fixture.js";
 async function fixture() {
   const scope = workspaceIdSchema.parse("org-replay"),
     repository = new MemoryRuleReplayRepository(() => new Date(at(200)));

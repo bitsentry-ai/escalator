@@ -26,7 +26,6 @@ export interface AccountRecord {
   timeZone: string;
   totpSecretId: string | null;
   totpPendingSecretId: string | null;
-  totpPendingExpiresAt: Date | null;
   totpLastStep: number | null;
 }
 interface AccountRow {
@@ -40,12 +39,11 @@ interface AccountRow {
   time_zone: string;
   totp_secret_id: string | null;
   totp_pending_secret_id: string | null;
-  totp_pending_expires_at: Date | null;
   totp_last_step: string | null;
 }
 const accountColumns = `a.id,a.login,a.password_hash,(a.enabled AND r.enabled) AS enabled,
  a.auth_version,r.role,r.display_name,r.time_zone,a.totp_secret_id,a.totp_pending_secret_id,
- a.totp_pending_expires_at,a.totp_last_step`;
+ a.totp_last_step`;
 function account(row: AccountRow | undefined): AccountRecord | undefined {
   return row
     ? {
@@ -59,7 +57,6 @@ function account(row: AccountRow | undefined): AccountRecord | undefined {
         timeZone: row.time_zone,
         totpSecretId: row.totp_secret_id,
         totpPendingSecretId: row.totp_pending_secret_id,
-        totpPendingExpiresAt: row.totp_pending_expires_at,
         totpLastStep:
           row.totp_last_step === null ? null : Number(row.totp_last_step),
       }

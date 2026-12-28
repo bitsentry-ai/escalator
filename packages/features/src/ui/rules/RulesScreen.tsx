@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { IncidentPageInput } from "../../contracts/index.js";
 import { ruleCatalogListSchema } from "../../contracts/index.js";
 import { Choice } from "../labels/Choice.js";
 import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { useAsyncResource } from "../shared/useAsyncResource.js";
 import type { RulesClient } from "./client.js";
 import type { RuleText, RulesProps } from "./types.js";
 import { RuleDetail } from "./RuleDetail.js";
@@ -57,35 +58,15 @@ export function RulesScreen({
 }
 function Catalog({ client, scope, t }: RulesProps) {
   const [selected, setSelected] = useState(""),
-    [creating, setCreating] = useState(false),
-    [access, setAccess] = useState<{
-      canPropose: boolean;
-      canApprove: boolean;
-    } | null>(null),
-    [accessError, setAccessError] = useState(false),
-    [accessReload, setAccessReload] = useState(0);
+    [creating, setCreating] = useState(false);
+  const permissions = useAsyncResource(() => client.access(), [client]),
+    access = permissions.data;
   const fetch = useCallback(
     (page: IncidentPageInput) =>
       client.list(ruleCatalogListSchema.parse({ ...scope, ...page })),
     [client, scope.serviceId, scope.environmentId],
   );
   const list = useIncidentCollection(fetch);
-  useEffect(() => {
-    let current = true;
-    setAccess(null);
-    setAccessError(false);
-    void client
-      .access()
-      .then((value) => {
-        if (current) setAccess(value);
-      })
-      .catch(() => {
-        if (current) setAccessError(true);
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, accessReload]);
   const changed = (id: string) => {
     list.refresh();
     setCreating(false);
@@ -97,12 +78,12 @@ function Catalog({ client, scope, t }: RulesProps) {
         type="button"
         onClick={() => {
           list.refresh();
-          setAccessReload((n) => n + 1);
+          permissions.refresh();
         }}
       >
         {t("sources.refresh")}
       </button>
-      {accessError && <p role="alert">{t("rules.accessError")}</p>}
+      {permissions.error && <p role="alert">{t("rules.accessError")}</p>}
       {list.loading && <p role="status">{t("sources.loading")}</p>}
       {list.error && <p role="alert">{t("rules.loadError")}</p>}
       {!list.loading && !list.error && !list.items.length && (

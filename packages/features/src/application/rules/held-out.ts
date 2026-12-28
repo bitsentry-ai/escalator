@@ -1,6 +1,4 @@
-import { RuleRequestError } from "./request-error.js";
-import { createHash } from "node:crypto";
-import { hasCapability, type Actor } from "../../contracts/identity.js";
+import { hash } from "../json.js";
 import {
   detectionRuleVersionSchema,
   type DetectionRuleVersion,
@@ -8,20 +6,13 @@ import {
 import { ruleReplaySnapshotSchema } from "../../contracts/rule-replay.js";
 import {
   storedRuleReplaySnapshotSchema,
-  ruleReplayRunSchema,
   type StoredRuleReplaySnapshot,
-  type RuleReplayRun,
 } from "../../contracts/replay-run.js";
 import { ruleEvaluationSealSchema } from "../../contracts/rule-evaluation.js";
 import { compareUtcTimestamps } from "../../contracts/timestamps.js";
 import { PersistenceError } from "../ports/persistence.js";
 import { pagingWorkId } from "../paging/work-ids.js";
-import type { RuleReplayCaptureRepository } from "./replay-capture.js";
 import { planRuleTuning } from "./tuning.js";
-import { enqueueRuleReplay } from "./replay-job.js";
-import { expectDefined } from "../../contracts/expect-defined.js";
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Internal derivation from a server-loaded immutable capture. Never accept a
  * caller's samples, cutoffs, coverage or historical policy as trusted evidence. */
 export function deriveHeldOutReplay(
@@ -101,90 +92,4 @@ export function deriveHeldOutReplay(
     snapshot,
     inputHash: hash(snapshot),
   });
-}
-/** One immutable candidate per source capture. Unique snapshot/run keys fence
- * racing submissions; a caught insert failure poisons the entire transaction. */
-export class EvaluateHeldOutRule {
-  constructor(private readonly repository: RuleReplayCaptureRepository) {}
-  create(
-    actor: Actor,
-    sourceSnapshotId: string,
-    candidate: DetectionRuleVersion,
-  ): Promise<RuleReplayRun> {
-    return this.repository.transaction(actor.workspaceId, async (tx) => {
-      if (tx.workspaceId !== actor.workspaceId)
-        throw new PersistenceError("scope_violation");
-      if (!hasCapability(actor.role, "rule:propose"))
-        throw new RuleRequestError("FORBIDDEN", "Rule evaluation forbidden");
-      const responder = await tx.responders.get(actor.responderId);
-      if (
-        !responder?.enabled ||
-        responder.workspaceId !== tx.workspaceId ||
-        responder.id !== actor.responderId ||
-        responder.role !== actor.role
-      )
-        throw new RuleRequestError("FORBIDDEN", "Rule evaluation forbidden");
-      const source = await tx.replay.snapshot(sourceSnapshotId);
-      if (!source) throw new PersistenceError("not_found");
-      if (
-        source.workspaceId !== tx.workspaceId ||
-        source.snapshot.snapshotId !== sourceSnapshotId
-      )
-        throw new PersistenceError("scope_violation");
-      const stored = deriveHeldOutReplay(source, candidate),
-        id = pagingWorkId(
-          tx.workspaceId,
-          "rule-held-out-run",
-          sourceSnapshotId,
-        );
-      const existing = await tx.replay.lock(id);
-      if (existing) {
-        if (
-          existing.workspaceId !== tx.workspaceId ||
-          existing.snapshotId !== stored.snapshot.snapshotId ||
-          existing.inputHash !== stored.inputHash
-        )
-          throw new Error(
-            "A different candidate is already sealed for this capture",
-          );
-        return ruleReplayRunSchema.parse(existing);
-      }
-      await tx.capture.reserve();
-      const now = await tx.replay.currentTime();
-      const run = ruleReplayRunSchema.parse({
-        id,
-        workspaceId: tx.workspaceId,
-        snapshotId: stored.snapshot.snapshotId,
-        inputHash: stored.inputHash,
-        revision: 1,
-        status: "queued",
-        nextBatch: 0,
-        cursor: null,
-        decisionCount: 0,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await tx.capture.insert(stored, run);
-      await enqueueRuleReplay(tx, run);
-      await tx.audit.append({
-        id: pagingWorkId(tx.workspaceId, "rule-held-out-requested", id),
-        workspaceId: tx.workspaceId,
-        actor: { kind: "responder", responderId: actor.responderId },
-        action: "rule.held_out_requested",
-        subjectType: "rule-replay",
-        subjectId: id,
-        recordedAt: now,
-        metadata: {
-          sourceSnapshotId,
-          sourceInputHash: source.inputHash,
-          candidateHash: expectDefined(
-            stored.snapshot.evaluation,
-            "held-out evaluation",
-          ).candidateHash,
-          inputHash: stored.inputHash,
-        },
-      });
-      return run;
-    });
-  }
 }

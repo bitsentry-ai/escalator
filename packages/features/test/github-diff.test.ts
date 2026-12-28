@@ -7,6 +7,7 @@ import {
 import {
   evidenceQuerySchema,
   investigationScopeSchema,
+  type EvidenceQuery,
 } from "../src/contracts/index.js";
 const baseSha = "a".repeat(40),
   headSha = "b".repeat(40);
@@ -57,11 +58,16 @@ const response = () => ({
   html_url: "https://evil.example/ignored",
   author: { email: "unneeded@example.com" },
 });
-const read = (value: unknown = response(), maxBytes = 262144) =>
+const read = (
+  value: unknown = response(),
+  maxBytes = 262144,
+  request: EvidenceQuery = query,
+  comparison = binding(),
+) =>
   normalizeGithubDiff(
     scope,
-    query,
-    binding(),
+    request,
+    comparison,
     JSON.stringify(value),
     collected,
     maxBytes,
@@ -131,14 +137,7 @@ test("the 300-file provider ceiling is never represented as complete coverage", 
   assert.match(result.items[0]!.text, /fileListMayBeCapped.*true/);
 });
 test("query file budget preserves the summary and marks omitted file evidence", () => {
-  const result = normalizeGithubDiff(
-    scope,
-    { ...query, limit: 1 },
-    binding(),
-    JSON.stringify(response()),
-    collected,
-    262144,
-  );
+  const result = read(response(), 262144, { ...query, limit: 1 });
   assert.equal(result.status, "available");
   if (result.status !== "available") return;
   assert.equal(result.items.length, 1);
@@ -167,39 +166,15 @@ for (const key of [
   test(`rejects comparison scope mismatch: ${key}`, () => {
     const other = binding();
     other.scope = investigationScopeSchema.parse({ ...scope, [key]: "other" });
-    unavailable(
-      normalizeGithubDiff(
-        scope,
-        query,
-        other,
-        JSON.stringify(response()),
-        collected,
-        262144,
-      ),
-      "not_authorized",
-    );
+    unavailable(read(response(), 262144, query, other), "not_authorized");
   });
 test("rejects unrelated source or evidence kind", () => {
   unavailable(
-    normalizeGithubDiff(
-      scope,
-      { ...query, sourceId: "other" },
-      binding(),
-      JSON.stringify(response()),
-      collected,
-      262144,
-    ),
+    read(response(), 262144, { ...query, sourceId: "other" }),
     "not_authorized",
   );
   unavailable(
-    normalizeGithubDiff(
-      scope,
-      { ...query, kind: "deployment" },
-      binding(),
-      JSON.stringify(response()),
-      collected,
-      262144,
-    ),
+    read(response(), 262144, { ...query, kind: "deployment" }),
     "not_authorized",
   );
 });
@@ -244,30 +219,14 @@ test("identical immutable commits have positive evidence of no file changes", ()
   value.ahead_by = 0;
   value.commits = [];
   value.files = [];
-  const result = normalizeGithubDiff(
-    scope,
-    query,
-    { ...binding(), headSha: baseSha },
-    JSON.stringify(value),
-    collected,
-    262144,
-  );
+  const result = read(value, 262144, query, { ...binding(), headSha: baseSha });
   assert.equal(result.status, "available");
   if (result.status !== "available") return;
   assert.equal(result.items.length, 1);
   assert.equal(result.truncated, false);
   assert.match(result.items[0]!.text, /identical/);
   value.files = [file()];
-  unavailable(
-    normalizeGithubDiff(
-      scope,
-      query,
-      { ...binding(), headSha: baseSha },
-      JSON.stringify(value),
-      collected,
-      262144,
-    ),
-  );
+  unavailable(read(value, 262144, query, { ...binding(), headSha: baseSha }));
 });
 test("rejects duplicate files and invalid statuses rather than trusting provider shape", () => {
   const duplicate = response();
@@ -287,16 +246,7 @@ test("rejects future receipts, collection before event, and events outside the q
     { observedAt: "2026-10-02T00:00:00.000Z" },
     { observedAt: "2026-09-30T00:00:00.000Z" },
   ])
-    unavailable(
-      normalizeGithubDiff(
-        scope,
-        query,
-        { ...binding(), ...change },
-        JSON.stringify(response()),
-        collected,
-        262144,
-      ),
-    );
+    unavailable(read(response(), 262144, query, { ...binding(), ...change }));
   unavailable(
     normalizeGithubDiff(
       scope,

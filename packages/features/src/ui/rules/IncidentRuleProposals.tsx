@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   incidentLabelsQuerySchema,
   ruleProposalsListSchema,
   type IncidentPageInput,
   type OperationalIncident,
-  type RuleReplayResult,
 } from "../../contracts/index.js";
 import { Choice } from "../labels/Choice.js";
 import { useIncidentCollection } from "../incidents/useIncidentCollection.js";
+import { useAsyncResource } from "../shared/useAsyncResource.js";
 import { ProposalCard } from "./RuleProposals.js";
 import { RuleBacktestSummary } from "./RuleBacktestSummary.js";
 import { RuleReportDetails } from "./RuleReportDetails.js";
@@ -131,39 +131,19 @@ function LinkedReport({
   t: RuleText;
   runId: string;
 }) {
-  const [report, setReport] = useState<RuleReplayResult | null>(null),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(false),
-    [reload, setReload] = useState(0);
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError(false);
-    setReport(null);
-    void client
-      .replayResult({ id: runId })
-      .then((value) => {
-        if (!current) return;
-        if (!value || value.id !== runId) throw new Error("Report unavailable");
-        setReport(value);
-      })
-      .catch(() => {
-        if (current) setError(true);
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, runId, reload]);
+  const {
+    data: report,
+    loading,
+    error,
+    refresh,
+  } = useAsyncResource(async () => {
+    const value = await client.replayResult({ id: runId });
+    if (!value || value.id !== runId) throw new Error("Report unavailable");
+    return value;
+  }, [client, runId]);
   return (
     <section>
-      <button
-        type="button"
-        disabled={loading}
-        onClick={() => setReload((n) => n + 1)}
-      >
+      <button type="button" disabled={loading} onClick={refresh}>
         {t("sources.refresh")}
       </button>
       {loading && <p role="status">{t("sources.loading")}</p>}

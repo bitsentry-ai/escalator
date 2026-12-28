@@ -14,6 +14,11 @@ export class SignalIngressError extends Error {
     super(code);
   }
 }
+export function bearerSignalToken(
+  authorization: string | undefined,
+): string | undefined {
+  return /^Bearer (esi_[A-Za-z0-9_-]{43})$/i.exec(authorization ?? "")?.[1];
+}
 /** Canonical 256-bit credential; the raw value never enters a repository. */
 export function signalTokenDigest(token: string): string | undefined {
   if (!/^esi_[A-Za-z0-9_-]{43}$/.test(token)) return undefined;

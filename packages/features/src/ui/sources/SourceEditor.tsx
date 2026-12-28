@@ -50,7 +50,6 @@ export function SourceEditor({
     : mode === "sentry-hmac" || mode === "glitchtip";
   async function save(event: FormEvent<HTMLFormElement>, provider = false) {
     event.preventDefault();
-    if (!canManage || managed) return;
     const form = new FormData(event.currentTarget);
     await run(() => {
       if (provider && initial)

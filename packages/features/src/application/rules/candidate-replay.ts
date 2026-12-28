@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "../json.js";
 import {
   storedRuleReplaySnapshotSchema,
   type StoredRuleReplaySnapshot,
@@ -12,8 +12,6 @@ import type { RulePolicyFact } from "../../contracts/rule-policy.js";
 import { compareUtcTimestamps } from "../../contracts/timestamps.js";
 import { PersistenceError } from "../ports/persistence.js";
 import { pagingWorkId } from "../paging/work-ids.js";
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 /** Full candidate replay from the original immutable capture. Longer lookbacks
  * shorten the available decision interval; they never fabricate earlier history. */
 export function deriveCandidateReplay(

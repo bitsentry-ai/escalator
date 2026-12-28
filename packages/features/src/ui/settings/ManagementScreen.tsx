@@ -7,6 +7,7 @@ import type {
 import type { PagingSettingsClient } from "../settings-client.js";
 import { useIncidentCollection as useCollection } from "../incidents/useIncidentCollection.js";
 import { styles } from "../incidents/styles.js";
+import { mergeById } from "../shared/editor-helpers.js";
 import { PolicyEditor } from "./PolicyEditor.js";
 import { AvailabilityEditor } from "./AvailabilityEditor.js";
 const unused = async () => ({ items: [], next: null });
@@ -81,12 +82,7 @@ export function ManagementScreen({
       if (current === generation.current) setOpening(false);
     }
   }
-  const scheduleOptions = [
-    ...freshSchedules,
-    ...schedules.items.filter(
-      (row) => !freshSchedules.some((fresh) => fresh.id === row.id),
-    ),
-  ];
+  const scheduleOptions = mergeById(freshSchedules, schedules.items);
   return (
     <section>
       <h1>

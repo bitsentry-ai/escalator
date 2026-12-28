@@ -13,11 +13,9 @@ import type {
   ProbeTransaction,
 } from "../../src/application/probes/ports.js";
 import type { ProbeSchedule } from "../../src/application/probes/schedule.js";
-import {
-  PersistenceError,
-  type PageRequest,
-} from "../../src/application/ports/persistence.js";
+import { PersistenceError } from "../../src/application/ports/persistence.js";
 import { MemorySignalRepository } from "./memory-signals.js";
+import { page } from "./memory.js";
 type Rows = {
   probes: Probe[];
   states: ProbeState[];
@@ -58,18 +56,6 @@ export class MemoryProbeRepository implements ProbeRepository {
     const scoped = <T extends { workspaceId: WorkspaceId }>(values: T[]) =>
       values.filter((value) => value.workspaceId === scope);
     const copy = <T>(value: T): T => structuredClone(value);
-    const list = <T extends { id: string }>(
-      values: T[],
-      input: PageRequest,
-    ) => {
-      const sorted = values
-        .filter((value) => !input.after || value.id > input.after)
-        .sort((a, b) => (a.id < b.id ? -1 : 1));
-      return copy({
-        items: sorted.slice(0, input.limit),
-        next: sorted.length > input.limit ? sorted[input.limit - 1].id : null,
-      });
-    };
     const upsert = <T extends { workspaceId: WorkspaceId }>(
       values: T[],
       value: T,
@@ -97,7 +83,7 @@ export class MemoryProbeRepository implements ProbeRepository {
         return { count, active, units };
       },
       get: async (id) => copy(scoped(rows.probes).find((row) => row.id === id)),
-      list: async (input) => list(scoped(rows.probes), input),
+      list: async (input) => page(scoped(rows.probes), input),
       put: async (value, expected) => {
         const current = scoped(rows.probes).find((row) => row.id === value.id);
         if ((current?.version ?? null) !== expected) return false;
@@ -122,7 +108,7 @@ export class MemoryProbeRepository implements ProbeRepository {
       result: async (id) =>
         copy(scoped(rows.results).find((row) => row.id === id)),
       results: async (id, input) =>
-        list(
+        page(
           scoped(rows.results).filter((row) => row.probeId === id),
           input,
         ),

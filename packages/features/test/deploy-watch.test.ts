@@ -1,67 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { workspaceIdSchema } from "../src/contracts/identity.js";
-import type {
-  WatchEvidenceWindow,
-  WatchStreamEvidence,
-} from "../src/contracts/deploy-watch.js";
+import type { WatchStreamEvidence } from "../src/contracts/deploy-watch.js";
 import {
   evaluateWatchStream,
   probeWatchCriteria,
   metricWatchCriteria,
 } from "../src/application/deploy/watch.js";
+import { at, watchWindow } from "./fixtures/watch-window.js";
 const scope = workspaceIdSchema.parse("watch-workspace");
-const at = (seconds: number) =>
-  new Date(
-    Date.parse("2026-10-04T00:00:00.000Z") + seconds * 1000,
-  ).toISOString();
-function window(
-  kind: "probe" | "metric",
-  from: number,
-  to: number,
-  visible: number,
-): WatchEvidenceWindow {
-  return {
-    workspaceId: scope,
-    streamId: "api",
-    startAt: at(from),
-    endAt: at(to),
-    visibleAt: at(visible),
-    complete: true,
-    configurationCompatible: true,
-    segments: [
-      {
-        version: 1,
-        startAt: at(from),
-        endAt: at(to),
-        recordedAt: at(-1000),
-        enabled: true,
-        anchorAt: at(0),
-        stepSeconds: 60,
-      },
-    ],
-    samples: Array.from({ length: (to - from) / 60 }, (_, index) => {
-      const point = from + index * 60;
-      return {
-        id: `sample-${point}`,
-        version: 1,
-        slotAt: at(point),
-        observedAt: at(point + 1),
-        receivedAt: at(point + 2),
-        usable: true,
-        reading:
-          kind === "probe"
-            ? { kind: "probe" as const, state: "healthy" as const }
-            : {
-                kind: "metric" as const,
-                quality: "complete" as const,
-                requests: 100,
-                errors: 0,
-              },
-      };
-    }),
-  };
-}
+const window = watchWindow(scope, "api");
 function fixture(kind: "probe" | "metric" = "probe"): WatchStreamEvidence {
   return {
     deploymentStartedAt: at(0),

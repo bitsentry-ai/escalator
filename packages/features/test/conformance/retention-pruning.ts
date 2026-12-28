@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -13,12 +12,14 @@ import {
   type ProbeRepository,
   type MetricsRepository,
   type DetectionRepository,
+  type DetectionTransaction,
   type ReplayPruneRepository,
 } from "@bitsentry-escalator/features/application";
 import { seedSignalFixture, fixtureSignal } from "./signals.js";
 import { seedProbeFixture } from "./probes.js";
 import { seedMetricFixture, metricFixtureObservation } from "./metrics.js";
 import { detectionRows } from "./detection.js";
+import { conformanceTest } from "./register.js";
 export interface RetentionPruningFixture {
   detection: DetectionRepository;
   probes: ProbeRepository;
@@ -31,17 +32,47 @@ export interface RetentionPruningFixture {
   ): Promise<Record<string, unknown>[]>;
   dispose(): Promise<void>;
 }
+export async function replayUsage(
+  f: RetentionPruningFixture,
+  scope: WorkspaceId,
+) {
+  const [row] = await f.query(
+    scope,
+    "SELECT payload_bytes FROM escalator_replay_usage WHERE __scope__=$1",
+    [scope],
+  );
+  return Number(row!.payload_bytes);
+}
+/** A signal from 31 days ago that was processed as stale, with its processing job. */
+export async function insertStaleSignal(tx: DetectionTransaction, id: string) {
+  await tx.signals.insert({
+    ...fixtureSignal(tx, id, id),
+    observedAt: new Date(Date.parse(tx.now) - 31 * 86400000).toISOString(),
+  });
+  await tx.detection.recordProcessed({
+    id,
+    workspaceId: tx.workspaceId,
+    sourceId: "source",
+    incidentId: null,
+    disposition: "stale",
+    recordedAt: tx.now,
+  });
+  await tx.work.enqueue("job", {
+    id: `signal.process:${id}`,
+    kind: "signal.process",
+    idempotencyKey: id,
+    payload: { signalId: id },
+    dueAt: tx.now,
+  });
+}
 export function retentionPruningConformance(
   name: string,
   create: () => Promise<RetentionPruningFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title, run) => test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   const scenario = (
     title: string,
     run: (
@@ -62,14 +93,6 @@ export function retentionPruningConformance(
         await f.dispose();
       }
     });
-  const usage = async (f: RetentionPruningFixture, scope: WorkspaceId) => {
-    const [row] = await f.query(
-      scope,
-      "SELECT payload_bytes FROM escalator_replay_usage WHERE __scope__=$1",
-      [scope],
-    );
-    return Number(row!.payload_bytes);
-  };
   const seed = async (
     f: RetentionPruningFixture,
     scope: WorkspaceId,
@@ -78,27 +101,7 @@ export function retentionPruningConformance(
     await f.detection.transaction(scope, async (tx) => {
       await seedSignalFixture(tx);
       for (const id of ids) {
-        await tx.signals.insert({
-          ...fixtureSignal(tx, id, id),
-          observedAt: new Date(
-            Date.parse(tx.now) - 31 * 86400000,
-          ).toISOString(),
-        });
-        await tx.detection.recordProcessed({
-          id,
-          workspaceId: scope,
-          sourceId: "source",
-          incidentId: null,
-          disposition: "stale",
-          recordedAt: tx.now,
-        });
-        await tx.work.enqueue("job", {
-          id: `signal.process:${id}`,
-          kind: "signal.process",
-          idempotencyKey: id,
-          payload: { signalId: id },
-          dueAt: tx.now,
-        });
+        await insertStaleSignal(tx, id);
       }
     });
     await f.query(
@@ -131,7 +134,7 @@ export function retentionPruningConformance(
       ];
       await seed(f, a, ids);
       await seed(f, b, ["eligible"]);
-      const other = await usage(f, b);
+      const other = await replayUsage(f, b);
       for (const state of ["pending", "failed", "cancelled"])
         await f.query(
           a,
@@ -164,13 +167,13 @@ export function retentionPruningConformance(
         await tx.detection.putGroup(group, null);
         await tx.detection.putAlert(alert);
       });
-      const before = await usage(f, a);
+      const before = await replayUsage(f, a);
       const result = await prune(f, a);
       assert.equal(result.deletedRows, 1);
       assert.ok(result.deletedBytes > 0);
       assert.equal(result.retainedBytes, before - result.deletedBytes);
-      assert.equal(await usage(f, a), result.retainedBytes);
-      assert.equal(await usage(f, b), other);
+      assert.equal(await replayUsage(f, a), result.retainedBytes);
+      assert.equal(await replayUsage(f, b), other);
       const rows = await f.query(
         a,
         'SELECT id FROM escalator_signal_event ORDER BY id COLLATE "C"',
@@ -214,7 +217,7 @@ export function retentionPruningConformance(
         );
         assert.equal((await tx.audit.list({ limit: 100 })).items.length, 1);
       });
-      assert.equal(await usage(f, a), result.retainedBytes);
+      assert.equal(await replayUsage(f, a), result.retainedBytes);
       assert.equal((await prune(f, a)).deletedRows, 0);
       assert.deepEqual(
         await f.query(
@@ -243,9 +246,9 @@ export function retentionPruningConformance(
           metadata: {},
         }),
       );
-      const before = await usage(f, a);
+      const before = await replayUsage(f, a);
       await assert.rejects(prune(f, a, "collision"));
-      assert.equal(await usage(f, a), before);
+      assert.equal(await replayUsage(f, a), before);
       for (const table of [
         "escalator_signal_event",
         "escalator_detection_processed",
@@ -284,7 +287,7 @@ export function retentionPruningConformance(
       assert.equal(second.deletedRows, 5);
       assert.equal(second.complete, true);
       assert.equal(second.retainedBytes, 0);
-      assert.equal(await usage(f, a), 0);
+      assert.equal(await replayUsage(f, a), 0);
     },
   );
   scenario(
@@ -296,7 +299,7 @@ export function retentionPruningConformance(
         results.reduce((sum, result) => sum + result.deletedRows, 0),
         1,
       );
-      assert.equal(await usage(f, a), 0);
+      assert.equal(await replayUsage(f, a), 0);
       await f.detection.transaction(a, async (tx) =>
         assert.equal((await tx.audit.list({ limit: 100 })).items.length, 1),
       );
@@ -397,7 +400,7 @@ export function retentionPruningConformance(
         [a, "probe-source", probeIds],
         [b, "metric-source", metricIds],
       ] as const) {
-        const before = await usage(f, scope);
+        const before = await replayUsage(f, scope);
         await f.pruning.transaction(scope, source, async (tx) => {
           const snapshot = await tx.retentionPrune.snapshot(null);
           assert.equal(

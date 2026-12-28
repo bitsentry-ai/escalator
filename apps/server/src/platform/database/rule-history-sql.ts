@@ -43,6 +43,15 @@ function readingFields(kind: RuleHistoryQuery["kind"]): string {
      'requests',CASE WHEN ${quality} THEN r.data->'sample'->'requests' ELSE 'null'::jsonb END,
      'errors',CASE WHEN ${quality} THEN r.data->'sample'->'errors' ELSE 'null'::jsonb END`;
 }
+/** Hash of the fields that define what a source measures, read from the given JSON column. */
+export function measurementHashSql(
+  kind: RuleHistoryQuery["kind"],
+  column: "data" | "t.data",
+): string {
+  const fields = kind === "signal" ? [] : watchMeasurementFields[kind];
+  const projection = fields.map((f) => `'${f}',${column}->'${f}'`).join(",");
+  return `encode(sha256(convert_to(jsonb_build_object(${projection})::text,'UTF8')),'hex')`;
+}
 /** A bounded scalar snapshot for one decision; never loads provider bodies or credentials.
  * PostgreSQL applies receipt cutoffs before converting timestamps to JSON so sub-ms
  * arrivals cannot become evidence for an earlier millisecond decision.
@@ -54,8 +63,7 @@ export function ruleHistorySql(kind: RuleHistoryQuery["kind"]): string {
       ? "'1970-01-01T00:00:00.000Z'::text"
       : "data->>'updatedAt'";
   const stepField = kind === "metric" ? "stepSeconds" : "intervalSeconds";
-  const fields = kind === "signal" ? [] : watchMeasurementFields[kind];
-  const hash = `encode(sha256(convert_to(jsonb_build_object(${fields.map((field) => `'${field}',data->'${field}'`).join(",")})::text,'UTF8')),'hex')`;
+  const hash = measurementHashSql(kind, "data");
   const configurations = row.versions
     ? `SELECT version,jsonb_build_object(
     'version',version,'effectiveAt',${timestamp("effective_at")},

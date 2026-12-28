@@ -8,10 +8,13 @@ import {
   updateInvestigationSettingsSchema,
   modelProfileSchema,
   createModelSecretSchema,
-  hasCapability,
 } from "@bitsentry-escalator/features/contracts";
 import { encodeModelSecret } from "@bitsentry-escalator/features/investigation";
 import { authenticated } from "../../platform/trpc/authenticated.js";
+import {
+  secretAdministrator,
+  storeCredential,
+} from "../../platform/trpc/secret-administrator.js";
 import { t } from "../../platform/trpc/context.js";
 async function request<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -68,26 +71,14 @@ export const investigationSettingsRouter = t.router({
     .mutation(({ ctx, input }) =>
       request(() => ctx.investigationSettings.update(ctx.actor, input)),
     ),
-  createSecret: authenticated
+  createSecret: secretAdministrator
     .input(createModelSecretSchema)
-    .mutation(async ({ ctx, input }) => {
-      if (!hasCapability(ctx.actor.role, "secret:manage"))
-        throw new TRPCError({ code: "FORBIDDEN" });
-      const bytes = encodeModelSecret(input);
-      try {
-        const value = await ctx.secretWriter.create(
-          ctx.actor,
-          input.name,
-          bytes,
-        );
-        return { id: value.id, name: value.name };
-      } catch {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Unable to store model credential",
-        });
-      } finally {
-        bytes.fill(0);
-      }
-    }),
+    .mutation(({ ctx, input }) =>
+      storeCredential(
+        ctx,
+        input.name,
+        encodeModelSecret(input),
+        "Unable to store model credential",
+      ),
+    ),
 });

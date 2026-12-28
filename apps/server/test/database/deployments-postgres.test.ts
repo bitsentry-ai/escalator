@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   deploymentConformance,
   seedDeploymentFixture,
@@ -8,33 +7,29 @@ import {
   deployFixtureHash,
 } from "@escalator-test/deployments";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { PostgresDeploymentRepository } from "../../src/platform/database/repositories.js";
+import { PostgresDeploymentWatchRuntimeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 async function create() {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
+  const database = await migratedFixture();
   return {
     database,
-    repository: new PostgresDeploymentRepository(database.app),
+    repository: new PostgresDeploymentWatchRuntimeRepository(database.app),
     configuration: new PostgresConfigurationRepository(database.app),
     work: new PostgresWorkStore(database.app),
     dispose: () => database.dispose(),
   };
 }
-deploymentConformance("standalone PostgreSQL deployments", create, options);
+deploymentConformance(
+  "standalone PostgreSQL deployments",
+  create,
+  postgresTestOptions,
+);
 
 test(
   "deployment RLS scopes every populated table and hash lookup cannot write or escape its transaction",
-  options,
+  postgresTestOptions,
   async () => {
     const fixture = await create();
     const a = workspaceIdSchema.parse("deploy_rls_a"),
@@ -157,7 +152,7 @@ test(
 
 test(
   "deployment target locking serializes concurrent starts before a row exists",
-  options,
+  postgresTestOptions,
   async () => {
     const fixture = await create();
     const scope = workspaceIdSchema.parse("deploy_concurrent");
@@ -194,7 +189,7 @@ test(
 
 test(
   "deployment foreign keys reject another workspace's grant and receipt permissions forbid rewriting history",
-  options,
+  postgresTestOptions,
   async () => {
     const fixture = await create();
     const a = workspaceIdSchema.parse("deploy_fk_a"),

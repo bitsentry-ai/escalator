@@ -49,7 +49,7 @@ export const repositoryConnectionsSchema = z
     }
   });
 export type RepositoryConnection = z.infer<typeof repositoryConnectionSchema>;
-function sameScope(left: ModelScope, right: ModelScope) {
+export function sameScope(left: ModelScope, right: ModelScope) {
   return (
     left.workspaceId === right.workspaceId &&
     left.serviceId === right.serviceId &&

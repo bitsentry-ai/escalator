@@ -1,40 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   detectionConformance,
   seedDetectionFixture,
   detectionRows,
 } from "@escalator-test/detection";
 import { workspaceIdSchema } from "@bitsentry-escalator/features/contracts";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresDetectionRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 detectionConformance(
   "standalone PostgreSQL detection",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresDetectionRepository(fixture.app),
       work: new PostgresWorkStore(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 test(
   "populated detection tables hide foreign rows and immutable processing receipts deny updates",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repo = new PostgresDetectionRepository(fixture.app);
       const scope = workspaceIdSchema.parse("detection_rls");
@@ -106,9 +97,9 @@ test(
 );
 test(
   "binding creation and version updates have one winner on the service/environment key",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repo = new PostgresDetectionRepository(fixture.app);
       const scope = workspaceIdSchema.parse("detection_binding");

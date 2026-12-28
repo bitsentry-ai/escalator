@@ -1,7 +1,15 @@
-import { storableText, unicodeMessage } from "./text.js";
+import {
+  storableText,
+  unicodeMessage,
+  withoutControlCharacters,
+} from "./text.js";
 import { z } from "zod";
 import { opaqueIdSchema } from "./identity.js";
 import { utcTimestampSchema } from "./entities.js";
+import type {
+  metricSampleSchema,
+  metricsProvenanceSchema,
+} from "./metric-records.js";
 const connection = {
   baseUrl: z
     .string()
@@ -38,12 +46,7 @@ const expression = z
   .min(1)
   .max(1000)
   .refine(storableText, unicodeMessage)
-  .refine((value) =>
-    Array.from(value).every((char) => {
-      const code = char.codePointAt(0) ?? 0;
-      return code >= 32 && code !== 127;
-    }),
-  );
+  .refine(withoutControlCharacters);
 /** Each expression must return one aggregate count series, not rates or cumulative counters. */
 export const metricsQuerySchema = z.strictObject({
   connection: metricsConnectionSchema,
@@ -69,26 +72,8 @@ export const metricsRangeSchema = z
   });
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 export type MetricsRange = z.infer<typeof metricsRangeSchema>;
-export interface MetricCountSample {
-  observedAt: string;
-  requests: number | null;
-  errors: number | null;
-  quality:
-    | "complete"
-    | "missing"
-    | "nonfinite"
-    | "invalid_counts"
-    | "provider_annotation";
-}
-export interface MetricsProvenance {
-  provider: MetricsQuery["connection"]["provider"];
-  datasourceUid: string | null;
-  requestsQueryHash: string;
-  errorsQueryHash: string;
-  requestsSeriesHash: string | null;
-  errorsSeriesHash: string | null;
-  range: MetricsRange;
-}
+export type MetricCountSample = z.infer<typeof metricSampleSchema>;
+export type MetricsProvenance = z.infer<typeof metricsProvenanceSchema>;
 export interface MetricsObservation {
   samples: MetricCountSample[];
   provenance: MetricsProvenance;

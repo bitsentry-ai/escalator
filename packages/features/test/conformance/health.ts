@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -14,6 +13,7 @@ import {
   type DurableWorkStore,
   type WorkQueue,
 } from "@bitsentry-escalator/features/application";
+import { conformanceTest } from "./register.js";
 interface HealthFixture {
   repository: FoundationRepository;
   reader: OperationalHealthReader;
@@ -29,13 +29,9 @@ export function healthConformance(
   create: () => Promise<HealthFixture>,
   options: {
     skip?: string;
-    register?: (title: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title: string, run: () => Promise<void>) =>
-      test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (f: HealthFixture, a: WorkspaceId, b: WorkspaceId) => Promise<void>,

@@ -9,3 +9,12 @@ export interface RulesProps {
   scope: RulesScope;
   t: RuleText;
 }
+export const ruleNumberFields = [
+  "windowSeconds",
+  "stepSeconds",
+  "collectionDelaySeconds",
+  "minimumSamples",
+  "persistenceSeconds",
+  "recoverySeconds",
+  "cooldownSeconds",
+] as const;

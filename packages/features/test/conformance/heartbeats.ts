@@ -1,4 +1,4 @@
-import test, { type TestOptions } from "node:test";
+import type { TestOptions } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +16,7 @@ import {
   type HeartbeatTransaction,
 } from "@bitsentry-escalator/features/application";
 import { seedSignalFixture } from "./signals.js";
+import { conformanceTest } from "./register.js";
 export interface HeartbeatFixture {
   repository: HeartbeatRepository;
   dispose(): Promise<void>;
@@ -79,13 +80,9 @@ export async function seedHeartbeatFixture(
 export function heartbeatConformance(
   name: string,
   create: () => Promise<HeartbeatFixture>,
-  options: TestOptions & {
-    register?: (name: string, run: () => Promise<void>) => void;
-  } = {},
+  options: TestOptions = {},
 ) {
-  const register =
-    options.register ??
-    ((title: string, run: () => Promise<void>) => test(title, options, run));
+  const register = conformanceTest(options);
   const check = (title: string, run: (f: HeartbeatFixture) => Promise<void>) =>
     register(`${name}: ${title}`, async () => {
       const f = await create();

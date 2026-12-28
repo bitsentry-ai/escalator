@@ -12,13 +12,13 @@ import {
 } from "../src/contracts/index.js";
 import { ProbeManagement } from "../src/application/probes/management.js";
 import {
-  defaultProbeLimits,
-  type ProbeLimits,
-} from "../src/application/probes/capacity.js";
-import type { ProbeRepository } from "../src/application/probes/ports.js";
+  defaultMonitorLimits,
+  type MonitorLimits,
+} from "../src/application/probes/monitor-limits.js";
 import { ProbeDestinationPolicy } from "../src/adapters/probes/policy.js";
 import { MemoryProbeRepository } from "./conformance/memory-probes.js";
 import { seedSignalFixture } from "./conformance/signals.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 const input = createProbeSchema.parse({
   name: "Health",
   serviceId: "service",
@@ -56,7 +56,7 @@ function updateInput(probe: Probe) {
     config: probe.config,
   };
 }
-async function fixture(limits: ProbeLimits = { ...defaultProbeLimits }) {
+async function fixture(limits: MonitorLimits = { ...defaultMonitorLimits }) {
   const repository = new MemoryProbeRepository();
   const actor: Actor = {
     workspaceId: workspaceIdSchema.parse("probes-admin"),
@@ -206,20 +206,7 @@ test("enabled probes require deployment-approved destinations and authenticated 
 });
 test("audit failure rolls back configuration, source and durable job creation", async () => {
   const f = await fixture();
-  const failing: ProbeRepository = {
-    transaction: (scope, run) =>
-      f.repository.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit failed");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository, "audit failed");
   const management = new ProbeManagement(failing, randomUUID, destinations);
   await assert.rejects(management.create(f.actor, input));
   assert.equal((await f.management.list(f.actor)).items.length, 0);

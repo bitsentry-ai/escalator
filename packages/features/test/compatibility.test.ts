@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  assertEscalatorCompatibility,
-  assertEscalatorWorkerContract,
-} from "../src/contracts/compatibility.js";
+import { assertEscalatorCompatibility } from "../src/contracts/compatibility.js";
 const adapter = {
   contractVersion: 1,
   minimumSchemaVersion: 1,
@@ -32,10 +29,4 @@ test("declared package, adapter and database ranges must overlap", () => {
   assert.throws(() =>
     assertEscalatorCompatibility(row, { ...adapter, minimumSchemaVersion: 2 }),
   );
-});
-test("worker protocol accepts only declared current or explicit initial legacy contract", () => {
-  assert.doesNotThrow(() => assertEscalatorWorkerContract("1"));
-  assert.doesNotThrow(() => assertEscalatorWorkerContract(undefined));
-  for (const header of [null, "", "01", "1, 2", "2", ["1"], 1])
-    assert.throws(() => assertEscalatorWorkerContract(header));
 });

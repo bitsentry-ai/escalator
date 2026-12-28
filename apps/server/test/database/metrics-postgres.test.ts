@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import {
   metricsConformance,
   seedMetricFixture,
@@ -11,32 +10,24 @@ import {
   metricPointAt,
   metricJobId,
 } from "@bitsentry-escalator/features/application";
-import { readMigrations } from "../../src/platform/database/migrate.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
-const create = async () =>
-  postgresFixture(await readMigrations(resolve("migrations")));
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 metricsConformance(
   "standalone PostgreSQL metrics",
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     return {
       repository: new PostgresMetricsRepository(fixture.app),
       dispose: () => fixture.dispose(),
     };
   },
-  options,
+  postgresTestOptions,
 );
 test(
   "populated metric tables isolate tenants and version/observation receipts reject updates",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repository = new PostgresMetricsRepository(fixture.app),
         scope = workspaceIdSchema.parse("metrics_rls");
@@ -105,9 +96,9 @@ test(
 
 test(
   "metric capacitySummary computes exact numeric units, excludes candidate, and fails on corrupt rows",
-  options,
+  postgresTestOptions,
   async () => {
-    const fixture = await create();
+    const fixture = await migratedFixture();
     try {
       const repository = new PostgresMetricsRepository(fixture.app);
       const scope = workspaceIdSchema.parse("metric_cap");

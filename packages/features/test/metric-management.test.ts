@@ -10,13 +10,14 @@ import {
 } from "../src/contracts/index.js";
 import { MetricManagement } from "../src/application/metrics/management.js";
 import {
-  defaultMetricLimits,
-  type MetricLimits,
-} from "../src/application/metrics/capacity.js";
+  defaultMonitorLimits,
+  type MonitorLimits,
+} from "../src/application/probes/monitor-limits.js";
 import type { MetricsRepository } from "../src/application/metrics/ports.js";
 import { ProbeDestinationPolicy } from "../src/adapters/probes/policy.js";
 import { MemoryMetricsRepository } from "./conformance/memory-metrics.js";
 import { seedSignalFixture } from "./conformance/signals.js";
+import { withFailingAudit } from "./fixtures/faulty-repository.js";
 const input = createMetricSchema.parse({
   name: "Health",
   serviceId: "service",
@@ -54,7 +55,7 @@ function updateInput(metric: MetricMonitor) {
     rule: metric.rule,
   };
 }
-async function fixture(limits: MetricLimits = { ...defaultMetricLimits }) {
+async function fixture(limits: MonitorLimits = { ...defaultMonitorLimits }) {
   const repository = new MemoryMetricsRepository();
   const actor: Actor = {
     workspaceId: workspaceIdSchema.parse("metrics-admin"),
@@ -216,20 +217,7 @@ test("enabled metrics require deployment-approved destinations and authenticated
 });
 test("audit failure rolls back configuration, source and durable job creation", async () => {
   const f = await fixture();
-  const failing: MetricsRepository = {
-    transaction: (scope, run) =>
-      f.repository.transaction(scope, (tx) =>
-        run({
-          ...tx,
-          audit: {
-            ...tx.audit,
-            append: async () => {
-              throw new Error("audit failed");
-            },
-          },
-        }),
-      ),
-  };
+  const failing = withFailingAudit(f.repository, "audit failed");
   const management = new MetricManagement(failing, randomUUID, destinations);
   await assert.rejects(management.create(f.actor, input));
   assert.equal((await f.management.list(f.actor)).items.length, 0);
@@ -281,22 +269,14 @@ test("destination policy uses authenticated workspace scope rather than a shared
   assert.equal(metric.workspaceId, other.workspaceId);
 });
 
-test("query and rule changes retain prior configuration and start a fresh sample window", async () => {
+test("query changes start a fresh sample window", async () => {
   const f = await fixture();
   const metric = await f.management.create(f.actor, input);
-  const updated = await f.management.update(f.actor, {
+  await f.management.update(f.actor, {
     ...updateInput(metric),
     query: { ...metric.query, errorsQuery: "sum(increase(new_errors[60s]))" },
   });
   await f.repository.transaction(f.actor.workspaceId, async (tx) => {
-    assert.equal(
-      (await tx.metrics.version(metric.id, 1))?.query.errorsQuery,
-      metric.query.errorsQuery,
-    );
-    assert.equal(
-      (await tx.metrics.version(metric.id, 2))?.query.errorsQuery,
-      updated.query.errorsQuery,
-    );
     assert.equal(
       (await tx.metrics.schedule(metric.id))?.lastObservationId,
       null,

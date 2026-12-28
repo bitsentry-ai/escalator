@@ -7,7 +7,11 @@ import {
   responderIdSchema,
 } from "./identity.js";
 import { utcTimestampSchema } from "./entities.js";
-import { storableText, unicodeMessage } from "./text.js";
+import {
+  storableText,
+  unicodeMessage,
+  withoutControlCharacters,
+} from "./text.js";
 
 const text = (max: number) =>
   z
@@ -15,14 +19,7 @@ const text = (max: number) =>
     .min(1)
     .max(max)
     .refine(storableText, unicodeMessage)
-    .refine(
-      (value) =>
-        [...value].every(
-          (character) =>
-            character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127,
-        ),
-      "Control characters are not allowed",
-    );
+    .refine(withoutControlCharacters, "Control characters are not allowed");
 const timestamp = utcTimestampSchema.transform((value) =>
   new Date(value).toISOString(),
 );

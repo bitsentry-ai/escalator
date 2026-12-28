@@ -1,11 +1,12 @@
 import { RuleRequestError } from "./request-error.js";
+import { authorizeRuleActor } from "./authorize-actor.js";
 import {
   loadRuleProposalSource as sourceFor,
   lockRuleProposalGeneration as activeClaim,
   ruleProposalModelProfile as permitted,
 } from "./proposal-authorization.js";
 import { prepareRuleCandidate } from "./prepare-candidate.js";
-import { hasCapability, type Actor } from "../../contracts/identity.js";
+import type { Actor } from "../../contracts/identity.js";
 import {
   ruleProposalSchema,
   ruleProposalRequestSchema,
@@ -25,21 +26,6 @@ import type {
   RuleProposalRepository,
   RuleProposalTransaction,
 } from "./proposal-ports.js";
-const terminal = (row: RuleProposal) =>
-  ["ready", "failed", "cancelled"].includes(row.status);
-
-async function authorize(tx: RuleProposalTransaction, actor: Actor) {
-  const responder = await tx.responders.get(actor.responderId);
-  if (
-    actor.workspaceId !== tx.workspaceId ||
-    !responder?.enabled ||
-    responder.workspaceId !== tx.workspaceId ||
-    responder.id !== actor.responderId ||
-    responder.role !== actor.role ||
-    !hasCapability(responder.role, "rule:propose")
-  )
-    throw new RuleRequestError("FORBIDDEN", "Rule proposal forbidden");
-}
 async function audit(
   tx: RuleProposalTransaction,
   row: RuleProposal,
@@ -73,12 +59,11 @@ async function save(
   previous: RuleProposal,
   next: RuleProposal,
   action: string,
-  actor?: Actor,
 ) {
   const parsed = ruleProposalSchema.parse(next);
   if (!(await tx.proposals.save(parsed, previous.revision)))
     throw new RuleRequestError("CONFLICT", "Proposal changed concurrently");
-  await audit(tx, parsed, action, actor);
+  await audit(tx, parsed, action);
   return parsed;
 }
 
@@ -111,7 +96,12 @@ export class RuleProposalGeneration {
   request(actor: Actor, raw: unknown): Promise<RuleProposal> {
     const input = ruleProposalRequestSchema.parse(raw);
     return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
+      await authorizeRuleActor(
+        tx,
+        actor,
+        "rule:propose",
+        "Rule proposal forbidden",
+      );
       const source = await sourceFor(tx, input.sourceSnapshotId),
         d = source.snapshot.version.definition;
       const id = pagingWorkId(
@@ -313,39 +303,6 @@ export class RuleProposalGeneration {
         await tx.proposals.currentTime(),
       );
       return true;
-    });
-  }
-  cancel(actor: Actor, id: string): Promise<RuleProposal> {
-    return this.repository.transaction(actor.workspaceId, async (tx) => {
-      await authorize(tx, actor);
-      const raw = await tx.proposals.lock(id);
-      if (!raw) throw new PersistenceError("not_found");
-      const row = ruleProposalSchema.parse(raw);
-      if (row.workspaceId !== tx.workspaceId || row.id !== id)
-        throw new PersistenceError("scope_violation");
-      if (
-        actor.role !== "administrator" &&
-        row.requestedBy !== actor.responderId
-      )
-        throw new RuleRequestError(
-          "FORBIDDEN",
-          "Proposal cancellation forbidden",
-        );
-      if (terminal(row)) return row;
-      const next = await save(
-        tx,
-        row,
-        {
-          ...row,
-          status: "cancelled",
-          revision: row.revision + 1,
-          updatedAt: await tx.proposals.currentTime(),
-        },
-        "rule.proposal_cancelled",
-        actor,
-      );
-      await tx.proposals.releaseClaim(row.id);
-      return next;
     });
   }
 }

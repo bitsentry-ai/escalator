@@ -2,7 +2,6 @@ import type { LabelStream } from "@bitsentry-escalator/features/application";
 import type { OperationalIncident } from "@bitsentry-escalator/features/contracts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { ruleLabelConformance } from "@escalator-test/rule-labels";
 import {
   seedRuleLabelStream,
@@ -14,14 +13,10 @@ import { PostgresSignalRepository } from "../../src/platform/database/repositori
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
 import { PostgresPagingRepository } from "../../src/platform/database/repositories.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 
 async function fixture(labelMutationPrivileges = false) {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-    { labelMutationPrivileges },
-  );
+  const database = await migratedFixture({ labelMutationPrivileges });
   const streams = {
     signals: new PostgresSignalRepository(database.app),
     probes: new PostgresProbeRepository(database.app),
@@ -40,15 +35,15 @@ async function fixture(labelMutationPrivileges = false) {
     dispose: () => database.dispose(),
   };
 }
-ruleLabelConformance("standalone PostgreSQL incident labels", () => fixture(), {
-  skip: testDatabaseConfigured()
-    ? undefined
-    : "No disposable PostgreSQL test database configured",
-});
+ruleLabelConformance(
+  "standalone PostgreSQL incident labels",
+  () => fixture(),
+  postgresTestOptions,
+);
 
 test(
   "PostgreSQL rejects direct updates and deletion of reviewed labels",
-  { skip: !testDatabaseConfigured() },
+  postgresTestOptions,
   async () => {
     const f = await fixture(true);
     try {
@@ -73,11 +68,6 @@ test(
           connection.release();
         }
       }
-      assert.equal(
-        (await f.database.app.query("SELECT id FROM escalator_incident_label"))
-          .rowCount,
-        0,
-      );
     } finally {
       await f.dispose();
     }

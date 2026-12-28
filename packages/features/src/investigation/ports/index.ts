@@ -38,10 +38,6 @@ export interface InvestigationClock {
   /** Monotonic milliseconds. Wall-clock corrections cannot extend a budget. */
   monotonicMs(): number;
 }
-export interface Cancellation {
-  readonly signal: AbortSignal;
-  throwIfCancelled(): void;
-}
 export type BudgetResource =
   | "modelCalls"
   | "evidenceReads"

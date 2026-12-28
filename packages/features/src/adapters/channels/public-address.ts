@@ -44,3 +44,15 @@ export function isPublicChannelAddress(address: string): boolean {
     !denied.check(address, "ipv6")
   );
 }
+/** Every resolved address must be a public address of its stated family. */
+export function allPublicAddresses(
+  addresses: readonly { address: string; family: number }[],
+): boolean {
+  return (
+    addresses.length > 0 &&
+    addresses.length <= 64 &&
+    addresses.every(
+      (a) => isIP(a.address) === a.family && isPublicChannelAddress(a.address),
+    )
+  );
+}

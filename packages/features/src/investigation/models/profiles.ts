@@ -1,8 +1,4 @@
 import type { ModelProfile } from "../../contracts/model-profile.js";
-export {
-  modelProfileSchema,
-  type ModelProfile,
-} from "../../contracts/model-profile.js";
 import type { ModelScope, OperationContext } from "../ports/index.js";
 export interface ModelProfileReader {
   /** Host is bound to trusted work authorization. Validate the live claim and

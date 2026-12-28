@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -20,6 +19,7 @@ import type {
   LabelStream,
 } from "@bitsentry-escalator/features/application";
 import type { OperationalIncident } from "@bitsentry-escalator/features/contracts";
+import { conformanceTest } from "./register.js";
 
 export interface RuleLabelFixture {
   repository: IncidentLabelRepository;
@@ -37,13 +37,9 @@ export function ruleLabelConformance(
   factory: () => Promise<RuleLabelFixture>,
   options: {
     skip?: string;
-    register?: (name: string, run: () => Promise<void>) => unknown;
   } = {},
 ): void {
-  const register =
-    options.register ??
-    ((title: string, run: () => Promise<void>) =>
-      test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (

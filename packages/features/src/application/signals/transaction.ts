@@ -64,11 +64,7 @@ export function signalTransaction(
             (await store.hasSecret(source.authSecretId))
           );
         }),
-      list: (input) =>
-        guard.operation(() => {
-          assertOpaquePage(input);
-          return store.listSources(input);
-        }),
+      list: (input) => guard.page(input, () => store.listSources(input)),
       insert: (input) =>
         guard.operation(async () => {
           const value = signalSourceSchema.parse(input);

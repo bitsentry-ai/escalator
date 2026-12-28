@@ -1,22 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DurableWorkScheduler } from "../dist/esm/application/index.js";
-const options = {
-  leaseMs: 20000,
-  timeoutMs: 10000,
-  maxAttempts: 3,
-  retryBaseMs: 100,
-  retryMaxMs: 1000,
-  token: () => "fixture",
-  random: () => 0.5,
-};
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { deferred, options } from "./scheduler-helpers.mjs";
 test(
   "slow receipt I/O cannot consume deadline or cancellation lanes",
   { timeout: 5000 },

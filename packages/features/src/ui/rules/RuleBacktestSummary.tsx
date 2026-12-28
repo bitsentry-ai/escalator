@@ -44,10 +44,7 @@ export function RuleBacktestSummary({
           <dd>
             {report.report.precision.value === null
               ? t("rules.unknown")
-              : new Intl.NumberFormat(undefined, {
-                  style: "percent",
-                  maximumFractionDigits: 1,
-                }).format(report.report.precision.value)}
+              : percent(report.report.precision.value)}
           </dd>
           <dt>{t("rules.precisionDenominator")}</dt>
           <dd>{report.report.precision.denominator}</dd>

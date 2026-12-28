@@ -11,6 +11,7 @@ import type {
   RuleTuningPlan,
   RuleTrainingEvidence,
 } from "../../contracts/rule-tuning.js";
+import { labelOutsideRuleScope } from "../../contracts/rule-scope.js";
 import { compareUtcTimestamps } from "../../contracts/timestamps.js";
 import { ruleSampleTime } from "../../domain/rules/time.js";
 import { PersistenceError } from "../ports/persistence.js";
@@ -62,16 +63,7 @@ export function trainingRuleEvidence(
     cutoff = plan.training.lastDecisionAt,
     d = s.version.definition;
   const labels = z.array(incidentLabelSchema).max(1000).parse(rawLabels);
-  if (
-    labels.some(
-      (l) =>
-        l.workspaceId !== d.workspaceId ||
-        l.serviceId !== d.serviceId ||
-        l.environmentId !== d.environmentId ||
-        l.stream.kind !== d.selector.kind ||
-        l.stream.id !== d.selector.streamId,
-    )
-  )
+  if (labels.some((label) => labelOutsideRuleScope(label, d)))
     throw new PersistenceError("scope_violation");
   const retained = s.retained;
   const configurations = retained

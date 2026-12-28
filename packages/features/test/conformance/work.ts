@@ -1,4 +1,3 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -13,6 +12,7 @@ import type {
   WorkIntent,
 } from "@bitsentry-escalator/features/application";
 import { DurableWorkRunner } from "@bitsentry-escalator/features/application";
+import { conformanceTest } from "./register.js";
 export interface WorkFixture {
   committed(lease: WorkLease): Promise<boolean>;
   repository: FoundationRepository;
@@ -27,13 +27,9 @@ export function workConformance(
   create: () => Promise<WorkFixture>,
   options: {
     skip?: string;
-    register?: (title: string, run: () => Promise<void>) => unknown;
   } = {},
 ) {
-  const register =
-    options.register ??
-    ((title: string, run: () => Promise<void>) =>
-      test(title, { skip: options.skip }, run));
+  const register = conformanceTest(options);
   function scenario(
     title: string,
     run: (fixture: WorkFixture, scope: WorkspaceId) => Promise<void>,
@@ -310,8 +306,10 @@ export function workConformance(
         fixture.repository.transaction(scope, async (tx) => {
           await assert.rejects(
             tx.work.enqueue("outbox", { id: "", kind: "send" } as WorkIntent),
+            { name: "ZodError" },
           );
         }),
+        { name: "ZodError" },
       );
     },
   );

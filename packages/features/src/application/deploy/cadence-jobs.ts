@@ -10,12 +10,12 @@ import type { WorkHandlers } from "../jobs/scheduler.js";
 import type { WorkHandler } from "../jobs/runner.js";
 import { pagingWorkId } from "../paging/work-ids.js";
 import type { WorkspaceId } from "../../contracts/identity.js";
+import { assertProbeCapacity } from "../probes/capacity.js";
 import {
-  assertProbeCapacity,
-  ProbeCapacityError,
-  probeLimitsSchema,
-  type ProbeLimits,
-} from "../probes/capacity.js";
+  MonitorCapacityError,
+  monitorLimitsSchema,
+  type MonitorLimits,
+} from "../probes/monitor-limits.js";
 import { scheduleProbe } from "../probes/execute.js";
 import type { ProbeTransaction } from "../probes/ports.js";
 import { planWatchCadence, planWatchCadenceRestore } from "./cadence.js";
@@ -177,12 +177,12 @@ function assertCadenceClaim(
     throw new Error("Invalid probe cadence claim");
 }
 export class WatchProbeCadenceJobs {
-  private readonly limits: ProbeLimits;
+  private readonly limits: MonitorLimits;
   constructor(
     private readonly repository: WatchCadenceRepository,
-    limits: ProbeLimits,
+    limits: MonitorLimits,
   ) {
-    this.limits = probeLimitsSchema.parse(limits);
+    this.limits = monitorLimitsSchema.parse(limits);
   }
   tighten(lease: WorkLease): Promise<WorkResult> {
     const hint = watchProbeCadencePayloadSchema.parse(lease.payload);
@@ -226,7 +226,7 @@ export class WatchProbeCadenceJobs {
           this.limits,
         );
       } catch (error) {
-        if (!(error instanceof ProbeCapacityError)) throw error;
+        if (!(error instanceof MonitorCapacityError)) throw error;
         await record(tx, { ...receipt, decision: "capacity_limited" });
         return { state: "completed" };
       }
@@ -347,7 +347,7 @@ export class WatchProbeCadenceJobs {
 export function withWatchCadenceHandlers(
   handlers: WorkHandlers,
   repository: WatchCadenceRepository,
-  limits: ProbeLimits,
+  limits: MonitorLimits,
 ): WorkHandlers {
   if (deploymentWatchCadenceLane.some((kind) => handlers.job.has(kind)))
     throw new Error("Watch cadence handler already registered");

@@ -51,13 +51,6 @@ export interface WatchEvaluationUpdate {
   overlappingDeploymentIds: string[];
   overlapInventoryComplete: boolean;
 }
-function assertWatchUpdate(update: WatchEvaluationUpdate): void {
-  if (
-    typeof update.inventoryComplete !== "boolean" ||
-    typeof update.overlapInventoryComplete !== "boolean"
-  )
-    throw new RangeError("Invalid inventory completeness");
-}
 /** The update's streams, all evaluated at its cutoff with the same finality, in kind and id order. */
 function evaluatedStreams(update: WatchEvaluationUpdate, final: boolean) {
   const streams = update.streams.map((stream) =>
@@ -81,7 +74,6 @@ export function advanceDeploymentWatch(
   update: WatchEvaluationUpdate,
 ): DeploymentWatchRecord {
   const current = deploymentWatchRecordSchema.parse(raw);
-  assertWatchUpdate(update);
   const at = Date.parse(utcTimestampSchema.parse(update.evaluatedAt));
   if (at < Date.parse(current.updatedAt))
     throw new RangeError("Watch time moved backwards");

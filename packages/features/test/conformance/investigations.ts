@@ -31,16 +31,15 @@ export interface InvestigationPersistenceFixture {
   committed(claim: InvestigationClaim): Promise<boolean>;
   dispose(): Promise<void>;
 }
-type Register = (name: string, run: () => Promise<void>) => void;
-export function investigationPersistenceConformance(
-  name: string,
-  create: () => Promise<InvestigationPersistenceFixture>,
-  register: Register,
-) {
-  const scenario = (
-    title: string,
-    run: (f: InvestigationPersistenceFixture) => Promise<void>,
+export type Register = (name: string, run: () => Promise<void>) => void;
+/** Runs each scenario on a fresh fixture and always disposes it. */
+export const fixtureScenario =
+  <F extends { dispose(): Promise<void> }>(
+    name: string,
+    create: () => Promise<F>,
+    register: Register,
   ) =>
+  (title: string, run: (f: F) => Promise<void>) =>
     register(`${name}: ${title}`, async () => {
       const f = await create();
       try {
@@ -49,6 +48,12 @@ export function investigationPersistenceConformance(
         await f.dispose();
       }
     });
+export function investigationPersistenceConformance(
+  name: string,
+  create: () => Promise<InvestigationPersistenceFixture>,
+  register: Register,
+) {
+  const scenario = fixtureScenario(name, create, register);
   const claim = (
     f: InvestigationPersistenceFixture,
     token = "token_a",

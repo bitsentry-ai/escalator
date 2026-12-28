@@ -10,6 +10,7 @@ import { compareUtcTimestamps, hasSubmillisecondTime } from "./timestamps.js";
 import { z } from "zod";
 import { opaqueIdSchema } from "./identity.js";
 import { utcTimestampSchema } from "./entities.js";
+import { outsideRuleScope } from "./rule-scope.js";
 import { ruleSampleSchema } from "./rules.js";
 import {
   detectionRuleVersionSchema,
@@ -106,19 +107,10 @@ export const ruleReplaySnapshotSchema = z
       const { history, policyFacts, policyComplete } = snapshot.retained;
       const rule = snapshot.version.definition;
       const delay = (rule.collectionDelaySeconds ?? 0) * 1000;
-      const wrong =
-        history.workspaceId !== rule.workspaceId ||
-        history.serviceId !== rule.serviceId ||
-        history.environmentId !== rule.environmentId ||
-        history.kind !== rule.selector.kind ||
-        history.streamId !== rule.selector.streamId;
+      const wrong = outsideRuleScope(history, rule);
       const wrongReceipt = history.receipts.some(
         ({ sample }) =>
-          sample.workspaceId !== rule.workspaceId ||
-          sample.serviceId !== rule.serviceId ||
-          sample.environmentId !== rule.environmentId ||
-          sample.kind !== rule.selector.kind ||
-          sample.streamId !== rule.selector.streamId ||
+          outsideRuleScope(sample, rule) ||
           compareUtcTimestamps(sample.observedAt, snapshot.snapshotAt) > 0 ||
           (sample.receivedAt !== null &&
             compareUtcTimestamps(sample.receivedAt, snapshot.snapshotAt) > 0),
@@ -235,9 +227,8 @@ export type RuleReplayBudget = z.infer<typeof ruleReplayBudgetSchema>;
 export interface RuleReplayBatch {
   evaluatorVersion: 1;
   snapshotId: string;
-  status: "complete" | "budget_exhausted" | "cancelled";
+  status: "complete" | "budget_exhausted";
   decisions: RuleTransition[];
   cursor: RuleReplayCursor | null;
-  nextDecisionAt: string | null;
   sampleVisits: number;
 }

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import {
   workspaceIdSchema,
   signalSourceSchema,
@@ -12,7 +11,7 @@ import {
 import {
   WatchCadenceCoordinator,
   WatchProbeCadenceJobs,
-  defaultProbeLimits,
+  ProbeDeployment,
   pagingWorkId,
   finishDeployment,
 } from "@bitsentry-escalator/features/application";
@@ -23,18 +22,10 @@ import {
 import { PostgresWatchCadenceRepository } from "../../src/platform/database/repositories.js";
 import { PostgresConfigurationRepository } from "../../src/platform/database/repositories.js";
 import { PostgresWorkStore } from "../../src/platform/jobs/postgres-work.store.js";
-import { readMigrations } from "../../src/platform/database/migrate.js";
-import { postgresFixture, testDatabaseConfigured } from "./postgres-fixture.js";
+import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
 import { PostgresProbeRepository } from "../../src/platform/database/repositories.js";
-const options = testDatabaseConfigured()
-  ? {}
-  : {
-      skip: "Not runtime-verified: configure both explicit disposable PostgreSQL test variables",
-    };
 async function create() {
-  const database = await postgresFixture(
-    await readMigrations(resolve("migrations")),
-  );
+  const database = await migratedFixture();
   const repository = new PostgresWatchCadenceRepository(database.app);
   const configuration = new PostgresConfigurationRepository(database.app);
   const work = new PostgresWorkStore(database.app);
@@ -181,13 +172,13 @@ async function ready(f: Fixture) {
 }
 test(
   "PostgreSQL cadence serializes duplicate applications and survives adapter reconstruction",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
       const lease = await ready(f),
         jobs = new WatchProbeCadenceJobs(f.repository, {
-          ...defaultProbeLimits,
+          ...new ProbeDeployment().limits,
         });
       await Promise.all([jobs.tighten(lease), jobs.tighten(lease)]);
       const fresh = new PostgresWatchCadenceRepository(f.database.app);
@@ -222,7 +213,7 @@ test(
 );
 test(
   "PostgreSQL cadence callback failure rolls back probe and restoration intent",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
@@ -236,9 +227,9 @@ test(
             }),
         };
       await assert.rejects(
-        new WatchProbeCadenceJobs(failing, { ...defaultProbeLimits }).tighten(
-          lease,
-        ),
+        new WatchProbeCadenceJobs(failing, {
+          ...new ProbeDeployment().limits,
+        }).tighten(lease),
         /injected commit failure/,
       );
       await f.repository.transaction(f.scope, async (tx) => {
@@ -277,7 +268,7 @@ test(
         db.release();
       }
       await new WatchProbeCadenceJobs(f.repository, {
-        ...defaultProbeLimits,
+        ...new ProbeDeployment().limits,
       }).tighten(lease);
       assert.equal(
         (
@@ -294,12 +285,12 @@ test(
 );
 test(
   "PostgreSQL cadence RLS hides other scopes and receipts cannot be mutated",
-  options,
+  postgresTestOptions,
   async () => {
     const f = await create();
     try {
       await new WatchProbeCadenceJobs(f.repository, {
-        ...defaultProbeLimits,
+        ...new ProbeDeployment().limits,
       }).tighten(await ready(f));
       const db = await f.database.app.connect();
       try {

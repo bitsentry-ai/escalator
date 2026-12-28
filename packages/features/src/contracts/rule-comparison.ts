@@ -31,7 +31,6 @@ export const ruleBaselineCaptureSchema = z.strictObject({
   legacyUnknown: z.boolean(),
   groups: z.array(ruleBaselineObservationSchema).max(1000),
 });
-export type RuleBaselineCapture = z.infer<typeof ruleBaselineCaptureSchema>;
 export const ruleComparisonSchema = z.strictObject({
   basis: z.literal("recorded_rule_decisions"),
   status: z.enum(["available", "partial", "no_recorded_comparison"]),

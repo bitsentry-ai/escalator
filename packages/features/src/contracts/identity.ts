@@ -35,8 +35,7 @@ export const capabilities = [
   "secret:manage",
   "audit:read",
 ] as const;
-export const capabilitySchema = z.enum(capabilities);
-export type Capability = z.infer<typeof capabilitySchema>;
+export type Capability = (typeof capabilities)[number];
 const viewerCapabilities: readonly Capability[] = [
   "service:read",
   "schedule:read",
