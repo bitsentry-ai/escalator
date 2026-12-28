@@ -11,7 +11,11 @@ import {
   metricJobId,
 } from "@bitsentry-escalator/features/application";
 import { PostgresMetricsRepository } from "../../src/platform/database/repositories.js";
-import { migratedFixture, postgresTestOptions } from "./postgres-fixture.js";
+import {
+  migratedFixture,
+  postgresTestOptions,
+  scopedQuery,
+} from "./postgres-fixture.js";
 metricsConformance(
   "standalone PostgreSQL metrics",
   async () => {
@@ -88,6 +92,53 @@ test(
         await connection.query("ROLLBACK");
         connection.release();
       }
+    } finally {
+      await fixture.dispose();
+    }
+  },
+);
+
+test(
+  "each metric version row keeps the configuration it was saved with",
+  postgresTestOptions,
+  async () => {
+    const fixture = await migratedFixture();
+    try {
+      const repository = new PostgresMetricsRepository(fixture.app),
+        scope = workspaceIdSchema.parse("metric_versions");
+      const original = await repository.transaction(scope, seedMetricFixture);
+      const errorsQuery = "sum(increase(new_errors_total[60s]))";
+      await repository.transaction(scope, async (tx) => {
+        assert.ok(await tx.metrics.lock(original.id));
+        assert.equal(
+          await tx.metrics.put(
+            {
+              ...original,
+              name: "Changed",
+              query: { ...original.query, errorsQuery },
+              version: 2,
+              updatedAt: tx.now,
+            },
+            1,
+          ),
+          true,
+        );
+      });
+      assert.deepEqual(
+        await scopedQuery(fixture.app)(
+          scope,
+          "SELECT version::int AS version,data->>'name' AS name,data->'query'->>'errorsQuery' AS errors FROM escalator_metric_version WHERE __scope__=$1 AND monitor_id=$2 ORDER BY version",
+          [scope, original.id],
+        ),
+        [
+          {
+            version: 1,
+            name: original.name,
+            errors: original.query.errorsQuery,
+          },
+          { version: 2, name: "Changed", errors: errorsQuery },
+        ],
+      );
     } finally {
       await fixture.dispose();
     }

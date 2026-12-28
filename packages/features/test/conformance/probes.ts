@@ -232,6 +232,7 @@ export function probeConformance(
           });
           throw new Error("rollback");
         }),
+        /^Error: rollback$/,
       );
       await repository.transaction(a, async (tx) => {
         assert.equal(await tx.probes.result("run"), undefined);

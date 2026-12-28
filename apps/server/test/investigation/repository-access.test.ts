@@ -182,12 +182,14 @@ for (const defect of [
     else if (defect === "wrong_id")
       record.claim.approvedSecretIds = ["model_key"];
     else if (defect === "disabled") record.disabled = true;
+    let called = false;
     await assert.rejects(
-      f.access.use(f.claim.scope, f.query, f.context, async () =>
-        assert.fail(),
-      ),
+      f.access.use(f.claim.scope, f.query, f.context, async () => {
+        called = true;
+      }),
       /Secret is unavailable/,
     );
+    assert.equal(called, false);
   });
 }
 test("malformed credential bundles fail without exposing plaintext", async () => {
@@ -197,12 +199,16 @@ test("malformed credential bundles fail without exposing plaintext", async () =>
     record,
     Buffer.from('{"token":"private value with spaces"}'),
   );
+  let called = false;
   await assert.rejects(
-    f.access.use(f.claim.scope, f.query, f.context, async () => assert.fail()),
+    f.access.use(f.claim.scope, f.query, f.context, async () => {
+      called = true;
+    }),
     (error) =>
       error instanceof Error &&
       error.message === "Secret is unavailable for this operation",
   );
+  assert.equal(called, false);
 });
 test("cancellation before authorization never calls the provider", async () => {
   const f = fixture();

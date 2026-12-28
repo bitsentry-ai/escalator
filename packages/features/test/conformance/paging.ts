@@ -130,6 +130,7 @@ export function pagingConformance(
             stored.revision,
           );
         }),
+        /Immutable page fields changed/,
       );
     },
   );

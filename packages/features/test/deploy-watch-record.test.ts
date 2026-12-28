@@ -136,6 +136,11 @@ test("missing inventory and empty evidence cannot produce a healthy verdict", as
     advanceDeploymentWatch(value, { ...update(), streams: [] }).verdict,
     "INSUFFICIENT_DATA",
   );
+  for (const flag of ["inventoryComplete", "overlapInventoryComplete"])
+    assert.throws(
+      () => advanceDeploymentWatch(value, { ...update(), [flag]: "false" }),
+      /Invalid inventory completeness/,
+    );
 });
 test("known failure remains actionable even with incomplete other inventory", async () => {
   const value = advanceDeploymentWatch(startDeploymentWatch(await entry()), {

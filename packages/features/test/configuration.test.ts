@@ -31,7 +31,14 @@ test("configured contacts stay scoped and availability does not suppress duty", 
       timeZone: "Asia/Ho_Chi_Minh",
       windows: [],
     });
-    await tx.configuration.availability.put(availability, null);
+    assert.equal(
+      await tx.configuration.availability.put(availability, null),
+      true,
+    );
+    assert.deepEqual(
+      (await tx.configuration.availability.get(availability.id))?.windows,
+      [],
+    );
     const routed = await tx.routing.contacts(contact.responderId);
     assert.deepEqual(routed, [pagingContactSchema.strip().parse(contact)]);
   });

@@ -68,6 +68,12 @@ test(
           connection.release();
         }
       }
+      // Row-level security alone must hide the stored label from an unscoped connection.
+      assert.equal(
+        (await f.database.app.query("SELECT id FROM escalator_incident_label"))
+          .rowCount,
+        0,
+      );
     } finally {
       await f.dispose();
     }

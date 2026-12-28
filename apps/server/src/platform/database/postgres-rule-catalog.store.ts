@@ -12,7 +12,7 @@ import {
   PersistenceError,
   type RuleCatalogStore,
 } from "@bitsentry-escalator/features/application";
-import { postgresRuleReplayStore } from "./postgres-rule-replay.store.js";
+import { clockMicros } from "./pg-jsonb.js";
 export function postgresRuleCatalogStore(
   db: PoolClient,
   scope: WorkspaceId,
@@ -67,7 +67,7 @@ export function postgresRuleCatalogStore(
     },
     lockDefinition: bindings.lockDefinition,
     evidence: bindings.evidence,
-    currentTime: () => postgresRuleReplayStore(db, scope).currentTime(),
+    currentTime: () => clockMicros(db),
     async lock(id) {
       const hint = await read(id);
       if (!hint) return undefined;

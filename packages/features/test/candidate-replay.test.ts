@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { at } from "./conformance/rule-backtest-fixture.js";
 import { proposalCapture as capture } from "./conformance/proposal-fixture.js";
+import { createHash } from "node:crypto";
 import { deriveCandidateReplay } from "../src/application/rules/candidate-replay.js";
 import { deriveHeldOutReplay } from "../src/application/rules/held-out.js";
 
@@ -20,6 +21,14 @@ test("longer candidate lookbacks use only the captured decision interval", () =>
   assert.equal(
     result.snapshot.candidateEvaluation?.sourceInputHash,
     source.inputHash,
+  );
+  assert.equal(
+    result.snapshot.candidateEvaluation?.candidateHash,
+    createHash("sha256").update(JSON.stringify(candidate)).digest("hex"),
+  );
+  assert.equal(
+    result.inputHash,
+    createHash("sha256").update(JSON.stringify(result.snapshot)).digest("hex"),
   );
   assert.equal(source.snapshot.firstDecisionAt, at(1));
 });

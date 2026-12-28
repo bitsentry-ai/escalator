@@ -35,7 +35,7 @@ test("readiness credentials are exact bearer capabilities and remain disabled wi
 });
 test("trusted limits and watchdog settings are bounded, immutable and redacted on failure", () => {
   const input = {
-    limits: { maxPagingLagMs: 30000 },
+    limits: { maxPagingLagMs: 30000, maxJobLagMs: undefined },
     watchdog: { secretId: "watchdog-secret", intervalSeconds: 60 },
   };
   const parsed = new HealthDeployment(input);

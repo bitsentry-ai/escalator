@@ -426,6 +426,7 @@ export function ruleCatalogConformance(
           );
           assert.equal(accepted, true);
         }),
+        /Rule catalog and runtime activation disagree/,
       );
       await f.repository.transaction(s.actor.workspaceId, async (tx) => {
         assert.equal((await tx.catalog.lock(s.entry.id))?.revision, 1);
